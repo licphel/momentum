@@ -25,13 +25,12 @@
 package io.viki.momentum.gfx.ui.element;
 
 import io.viki.momentum.gfx.text.Text;
-import io.viki.momentum.gfx.ui.present.ElementRenderer;
-import io.viki.momentum.gfx.ui.InputListener;
 import io.viki.momentum.gfx.ui.layout.Locator;
-import io.viki.momentum.gfx.ui.look.Look;
 import io.viki.momentum.gfx.ui.look.AutoLook;
-import io.viki.momentum.gfx.ui.present.EmptyRenderer;
+import io.viki.momentum.gfx.ui.look.Look;
+import io.viki.momentum.gfx.ui.present.ElementRenderer;
 import io.viki.momentum.gfx.ui.present.ElementTreeRenderer;
+import io.viki.momentum.gfx.ui.present.EmptyRenderer;
 import io.viki.momentum.gfx.util.impl.Graphics;
 import io.viki.momentum.math.Vector2;
 import io.viki.momentum.math.shape.Rectangle;
@@ -47,7 +46,7 @@ import java.util.List;
  * <p>Elements form a parent-local coordinate tree. They are mutable and not thread-safe;
  * drawing, tree mutation, and input callbacks must run on the owning view thread.
  */
-public abstract class Element implements InputListener {
+public class Element implements InputAdaptor {
   private static final long DEFAULT_TOOLTIP_DELAY_MILLIS = 0L;
   private final List<Element> children = new ArrayList<>();
   private final List<Element> parts = new ArrayList<>();

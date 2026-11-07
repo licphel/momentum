@@ -24,323 +24,162 @@
 
 package io.viki.momentum.input.binding;
 
-import io.viki.momentum.input.Key;
-
-import java.util.EnumMap;
-import java.util.HashMap;
-import java.util.Map;
+import io.viki.momentum.input.Input;
 
 /**
- * Instance-owned raw device state.
- *
- * <p>All access belongs to the owning input thread.
+ * A view of one sampled input frame. The root owns device state; views add only per-input accept
+ * state and delegate physical reads to their parent. Instances are confined to their owning input
+ * thread.
  */
-public final class InputSnapshot {
-  /** Number of raw joystick slots maintained by this snapshot. */
-  public static final int JOYSTICK_SLOTS = 16;
-  private final Map<KeyCode, Key> keys = new EnumMap<>(KeyCode.class);
-  private final Map<MouseButton, Key> mouseKeys = new EnumMap<>(MouseButton.class);
-  private final Map<GamepadButton, Key> padKeys = new EnumMap<>(GamepadButton.class);
-  private final Map<Long, Key> joystickKeys = new HashMap<>();
-  private final Map<Integer, JoystickState> joysticks = new HashMap<>();
-  private final JoystickState emptyJoystick = new JoystickState();
-  private final KeyboardState keyboard = new KeyboardState(this::deviceChanged);
-  private final MouseState mouse = new MouseState(keyboard, this::deviceChanged);
-  private final GamepadState gamepad = new GamepadState(this::deviceChanged);
-  private int selectedJoystick = -1;
-  private int activeJoystick = -1;
+public interface InputSnapshot {
+  /** Number of raw joystick slots stored by the root snapshot. */
+  int JOYSTICK_SLOTS = 16;
 
-  /** Creates an input snapshot with empty device state and no bindings. */
-  public InputSnapshot() {
+  /**
+   * Creates the root snapshot that owns physical device state.
+   *
+   * @return a new empty root snapshot
+   */
+  static InputSnapshot create() {
+    return new InputSnapshotRoot();
   }
 
   /**
-   * Validates a raw joystick slot, allowing {@code -1} as the no-device sentinel.
+   * Creates a view whose accept state is local and whose physical state delegates to this snapshot.
    *
-   * @param slot slot to validate
+   * @return a child snapshot view for the current frame
+   */
+  InputSnapshot makeView();
+
+  /**
+   * Marks an input as handled in this snapshot and its descendant views.
+   *
+   * @param input input state to mark as handled
+   */
+  void markAccepted(Input input);
+
+  /**
+   * Returns whether this snapshot or one of its ancestors marked the input as handled.
+   *
+   * @param input input state to query
+   * @return whether the input has been accepted in this snapshot chain
+   */
+  boolean accepted(Input input);
+
+  /** Expires the root snapshot's views and accepted state for the completed frame. */
+  void endFrame();
+
+  /**
+   * Returns the keyboard state owned by this snapshot.
+   *
+   * @return current keyboard state
+   */
+  KeyboardState keyboard();
+
+  /**
+   * Returns the mouse state owned by this snapshot.
+   *
+   * @return current mouse state
+   */
+  MouseState mouse();
+
+  /**
+   * Returns the mapped gamepad state owned by this snapshot.
+   *
+   * @return current gamepad state
+   */
+  GamepadState gamepad();
+
+  /**
+   * Returns a raw joystick slot.
+   *
+   * @param slot joystick slot, or {@code -1} for the inert empty slot
+   * @return joystick state for the requested slot
    * @throws IllegalArgumentException if the slot is outside the supported range
    */
-  private static void checkJoystickSlot(int slot) {
-    if (slot < -1 || slot >= JOYSTICK_SLOTS) {
-      throw new IllegalArgumentException("Joystick slot out of range: " + slot);
-    }
-  }
+  JoystickState joystick(int slot);
 
   /**
-   * Returns a live view of a raw joystick button.
+   * Returns the raw joystick slot currently selected for bindings.
    *
-   * @param slot  joystick slot to query
-   * @param index button index within the slot
-   * @return button state view
-   * @throws IllegalArgumentException if the slot or index is invalid
+   * @return active joystick state, or the inert empty state when no slot is active
    */
-  public Key button(int slot, int index) {
-    checkJoystickSlot(slot);
-    if (slot < 0 || index < 0) {
-      throw new IllegalArgumentException("Invalid joystick button: " + slot + "/" + index);
-    }
-    long id = ((long) slot << 32) | (index & 0xffffffffL);
-    return joystickKeys.computeIfAbsent(id, ignored -> new Key() {
-      @Override
-      public float value() {
-        return isDown() ? 1 : 0;
-      }
-
-      @Override
-      public boolean isDown() {
-        return joystick(slot).isDown(index);
-      }
-
-      @Override
-      public boolean transitioned() {
-        return joystick(slot).isTransitioned(index);
-      }
-
-      @Override
-      public boolean repeated() {
-        return false;
-      }
-
-      @Override
-      public boolean released() {
-        return joystick(slot).isReleased(index);
-      }
-    });
-  }
+  JoystickState joystick();
 
   /**
    * Returns a live view of a keyboard key.
    *
    * @param code key to query
-   * @return keyboard key state view
+   * @return keyboard key input state
    */
-  public Key key(KeyCode code) {
-    return keys.computeIfAbsent(code, key -> new Key() {
-      @Override
-      public float value() {
-        return isDown() ? 1 : 0;
-      }
-
-      @Override
-      public boolean isDown() {
-        return keyboard.isDown(key);
-      }
-
-      @Override
-      public boolean transitioned() {
-        return keyboard.isTransitioned(key);
-      }
-
-      @Override
-      public boolean repeated() {
-        return keyboard.isRepeated(key);
-      }
-
-      @Override
-      public boolean released() {
-        return keyboard.isReleased(key);
-      }
-    });
-  }
+  Input key(KeyCode code);
 
   /**
    * Returns a live view of a mouse button.
    *
    * @param code button to query
-   * @return mouse button state view
+   * @return mouse button input state
    */
-  public Key button(MouseButton code) {
-    return mouseKeys.computeIfAbsent(code, key -> new Key() {
-      @Override
-      public float value() {
-        return isDown() ? 1 : 0;
-      }
-
-      @Override
-      public boolean isDown() {
-        return mouse.isDown(key);
-      }
-
-      @Override
-      public boolean transitioned() {
-        return mouse.isTransitioned(key);
-      }
-
-      @Override
-      public boolean repeated() {
-        return false;
-      }
-
-      @Override
-      public boolean released() {
-        return mouse.isReleased(key);
-      }
-    });
-  }
+  Input button(MouseButton code);
 
   /**
    * Returns a live view of a mapped gamepad button.
    *
    * @param code button to query
-   * @return gamepad button state view
+   * @return gamepad button input state
    */
-  public Key button(GamepadButton code) {
-    return padKeys.computeIfAbsent(code, key -> new Key() {
-      @Override
-      public float value() {
-        return isDown() ? 1 : 0;
-      }
-
-      @Override
-      public boolean isDown() {
-        return gamepad.isDown(key);
-      }
-
-      @Override
-      public boolean transitioned() {
-        return gamepad.isTransitioned(key);
-      }
-
-      @Override
-      public boolean repeated() {
-        return false;
-      }
-
-      @Override
-      public boolean released() {
-        return gamepad.isReleased(key);
-      }
-    });
-  }
+  Input button(GamepadButton code);
 
   /**
-   * Returns the keyboard state.
+   * Returns a live view of a raw joystick button.
    *
-   * @return keyboard state owned by this snapshot
+   * @param slot joystick slot containing the button
+   * @param index button index within the slot
+   * @return joystick button input state
+   * @throws IllegalArgumentException if the slot is not an active slot or the index is negative
    */
-  public KeyboardState keyboard() {
-    return keyboard;
-  }
+  Input button(int slot, int index);
 
   /**
-   * Returns the mouse state.
+   * Selects the raw joystick slot for future binding reads.
    *
-   * @return mouse state owned by this snapshot
+   * @param slot joystick slot, or {@code -1} to select no raw joystick
+   * @throws IllegalArgumentException if the slot is outside the supported range
    */
-  public MouseState mouse() {
-    return mouse;
-  }
+  void selectJoystick(int slot);
 
   /**
-   * Returns the mapped gamepad state.
+   * Returns the raw joystick slot selected for future use.
    *
-   * @return gamepad state owned by this snapshot
+   * @return selected slot, or {@code -1} when no slot is selected
    */
-  public GamepadState gamepad() {
-    return gamepad;
-  }
-
-  /**
-   * Returns a raw joystick slot.
-   *
-   * @param slot joystick slot from {@code 0} through {@link #JOYSTICK_SLOTS} exclusive
-   * @return joystick state for the slot
-   */
-  public JoystickState joystick(int slot) {
-    checkJoystickSlot(slot);
-    if (slot < 0) {
-      return emptyJoystick;
-    }
-    return joysticks.computeIfAbsent(slot, ignored -> new JoystickState());
-  }
-
-  /**
-   * Returns the selected active joystick, or an empty state when none is active.
-   *
-   * @return active joystick state
-   */
-  public JoystickState joystick() {
-    return joystick(activeJoystick);
-  }
-
-  private void deviceChanged() {
-  }
-
-  /**
-   * Selects the raw joystick slot for future use.
-   *
-   * @param slot slot, or {@code -1} to select no slot
-   * @throws IllegalArgumentException if the slot is outside the valid range
-   */
-  public void selectJoystick(int slot) {
-    checkJoystickSlot(slot);
-    selectedJoystick = slot;
-  }
-
-  /**
-   * Returns the selected raw joystick slot.
-   *
-   * @return selected slot, or {@code -1} when none is selected
-   */
-  public int selectedJoystick() {
-    return selectedJoystick;
-  }
+  int selectedJoystick();
 
   /**
    * Returns the raw joystick slot currently used by bindings.
    *
    * @return active slot, or {@code -1} when no raw joystick is active
    */
-  public int activeJoystick() {
-    return activeJoystick;
-  }
+  int activeJoystick();
 
   /**
    * Sets the raw joystick slot used by bindings.
    *
-   * @param slot slot, or {@code -1} to disable raw joystick input
-   * @throws IllegalArgumentException if the slot is outside the valid range
+   * @param slot joystick slot, or {@code -1} to disable raw joystick input
+   * @throws IllegalArgumentException if the slot is outside the supported range
    */
-  public void setActiveJoystick(int slot) {
-    checkJoystickSlot(slot);
-    if (activeJoystick == slot) {
-      return;
-    }
-    activeJoystick = slot;
-    gamepad.reset();
-    deviceChanged();
-  }
+  void setActiveJoystick(int slot);
 
-  /** Clears transient press, release, and repeat state for the next frame. */
-  public void clearFrameState() {
-    keyboard.clearFrameState();
-    mouse.clearFrameState();
-    gamepad.clearFrameState();
-    for (JoystickState joystick : joysticks.values()) {
-      joystick.clearFrameState();
-    }
-  }
+  /** Clears transient state at the root; views delegate to their parent. */
+  void clearFrameState();
 
-  /** Clears all device state and disables the active raw joystick. */
-  public void clearInputState() {
-    keyboard.reset();
-    mouse.reset();
-    gamepad.reset();
-    for (JoystickState joystick : joysticks.values()) {
-      joystick.reset();
-    }
-    activeJoystick = -1;
-    deviceChanged();
-  }
+  /** Clears device state at the root; views delegate to their parent. */
+  void clearInputState();
 
   /**
    * Clears input state when the owning window loses focus.
    *
-   * @param focused whether the input window is focused
+   * @param focused whether the owning input window is focused
    */
-  public void onFocusChange(boolean focused) {
-    if (!focused) {
-      clearInputState();
-    }
-  }
+  void onFocusChange(boolean focused);
 }

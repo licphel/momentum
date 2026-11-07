@@ -24,9 +24,9 @@
 
 package io.viki.momentum.gfx.ui.look.auto;
 
-import io.viki.momentum.gfx.ui.present.ElementRenderer;
 import io.viki.momentum.gfx.ui.element.Element;
 import io.viki.momentum.gfx.ui.element.TextBox;
+import io.viki.momentum.gfx.ui.present.ElementRenderer;
 import io.viki.momentum.gfx.ui.present.TextBoxContent;
 import io.viki.momentum.gfx.ui.present.TextBoxPresentation;
 import io.viki.momentum.gfx.util.impl.Graphics;

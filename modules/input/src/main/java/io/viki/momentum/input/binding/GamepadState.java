@@ -24,7 +24,7 @@
 
 package io.viki.momentum.input.binding;
 
-import io.viki.momentum.input.Wheel;
+import io.viki.momentum.input.Input;
 import io.viki.momentum.math.util.Mutil;
 
 /**
@@ -38,6 +38,7 @@ public final class GamepadState {
   private int down;
   private int pressed;
   private int released;
+  private int repeated;
   private float leftTrigger;
   private float rightTrigger;
   private float deadzone = 0.15F;
@@ -66,7 +67,7 @@ public final class GamepadState {
    *
    * @return left stick coordinates
    */
-  public Wheel leftStick() {
+  public Input leftStick() {
     return left;
   }
 
@@ -75,7 +76,7 @@ public final class GamepadState {
    *
    * @return right stick coordinates
    */
-  public Wheel rightStick() {
+  public Input rightStick() {
     return right;
   }
 
@@ -97,6 +98,16 @@ public final class GamepadState {
    */
   public boolean isTransitioned(GamepadButton button) {
     return (pressed & 1 << button.ordinal()) != 0;
+  }
+
+  /**
+   * Tests whether a button was repeated during the current frame.
+   *
+   * @param button button to query
+   * @return whether the button is repeated
+   */
+  public boolean isRepeated(GamepadButton button) {
+    return (repeated & 1 << button.ordinal()) != 0;
   }
 
   /**
@@ -143,20 +154,20 @@ public final class GamepadState {
    * Injects a button state.
    *
    * @param button button to update
-   * @param held   whether the button is held
+   * @param action the action
    */
-  public void setButton(GamepadButton button, boolean held) {
+  public void setButton(GamepadButton button, KeyAction action) {
     int bit = 1 << button.ordinal();
-    if (((down & bit) != 0) == held) {
-      return;
-    }
-    if (held && (down & bit) == 0) {
+    if (action == KeyAction.PRESS && (down & bit) == 0) {
       pressed |= bit;
     }
-    if (!held && (down & bit) != 0) {
+    if (action == KeyAction.REPEAT && (down & bit) != 0) {
+      repeated |= bit;
+    }
+    if (action == KeyAction.RELEASE && (down & bit) != 0) {
       released |= bit;
     }
-    down = held ? down | bit : down & ~bit;
+    down = action == KeyAction.RELEASE ? down & ~bit : down | bit;
     changed.run();
   }
 
@@ -201,8 +212,8 @@ public final class GamepadState {
    * Applies radial deadzone shaping to a stick and notifies listeners on change.
    *
    * @param stick stick state to update
-   * @param x raw horizontal coordinate
-   * @param y raw vertical coordinate
+   * @param x     raw horizontal coordinate
+   * @param y     raw vertical coordinate
    */
   private void setStick(ScrollState stick, double x, double y) {
     double oldX = stick.x(), oldY = stick.y();
@@ -237,7 +248,7 @@ public final class GamepadState {
 
   /** Clears transient press and release state for the next frame. */
   public void clearFrameState() {
-    pressed = released = 0;
+    pressed = released = repeated = 0;
     left.clearFrameState();
     right.clearFrameState();
   }
@@ -249,6 +260,7 @@ public final class GamepadState {
     connected = false;
     released |= down;
     down = 0;
+    repeated = 0;
     left.reset();
     right.reset();
     leftTrigger = rightTrigger = 0;

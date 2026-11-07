@@ -24,7 +24,7 @@
 
 package io.viki.momentum.input.binding;
 
-import io.viki.momentum.input.Wheel;
+import io.viki.momentum.input.Input;
 
 /**
  * Pointer, physical buttons and wheel; confined to the owning snapshot thread.
@@ -36,6 +36,7 @@ public final class MouseState {
   private int down;
   private int pressed;
   private int released;
+  private int repeated;
   private double x;
   private double y;
 
@@ -67,7 +68,7 @@ public final class MouseState {
    *
    * @return relative scroll state
    */
-  public Wheel scroll() {
+  public Input scroll() {
     return scroll;
   }
 
@@ -89,6 +90,16 @@ public final class MouseState {
    */
   public boolean isTransitioned(MouseButton button) {
     return (pressed & 1 << button.ordinal()) != 0;
+  }
+
+  /**
+   * Tests whether a mouse button was repeated during the current frame.
+   *
+   * @param button button to query
+   * @return whether the button is repeated
+   */
+  public boolean isRepeated(MouseButton button) {
+    return (repeated & 1 << button.ordinal()) != 0;
   }
 
   /**
@@ -124,6 +135,9 @@ public final class MouseState {
     if (action == KeyAction.PRESS && (down & bit) == 0) {
       pressed |= bit;
     }
+    if (action == KeyAction.REPEAT && (down & bit) != 0) {
+      repeated |= bit;
+    }
     if (action == KeyAction.RELEASE && (down & bit) != 0) {
       released |= bit;
     }
@@ -143,16 +157,21 @@ public final class MouseState {
     changed.run();
   }
 
-  /** Clears transient button and wheel state for the next frame. */
+  /**
+   * Clears transient button and wheel state for the next frame.
+   */
   public void clearFrameState() {
-    pressed = released = 0;
+    pressed = released = repeated = 0;
     scroll.clearFrameState();
   }
 
-  /** Releases all buttons and clears wheel state. */
+  /**
+   * Releases all buttons and clears wheel state.
+   */
   public void reset() {
     released |= down;
     down = 0;
+    repeated = 0;
     scroll.reset();
     changed.run();
   }

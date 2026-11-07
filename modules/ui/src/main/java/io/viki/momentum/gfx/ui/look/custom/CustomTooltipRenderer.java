@@ -2,10 +2,10 @@ package io.viki.momentum.gfx.ui.look.custom;
 
 import io.viki.momentum.gfx.text.Text;
 import io.viki.momentum.gfx.texture.Drawable2D;
-import io.viki.momentum.gfx.ui.present.TooltipRenderer;
 import io.viki.momentum.gfx.ui.present.TooltipLayout;
-import io.viki.momentum.math.Vector2;
+import io.viki.momentum.gfx.ui.present.TooltipRenderer;
 import io.viki.momentum.gfx.util.impl.Graphics;
+import io.viki.momentum.math.Vector2;
 import io.viki.momentum.math.shape.Rectangle;
 
 import java.util.List;
@@ -46,7 +46,9 @@ public final class CustomTooltipRenderer implements TooltipRenderer {
 
   @Override
   public void render(Graphics graphics, List<Text> values, float x, float y, Rectangle canvas) {
-    if (values.isEmpty() || canvas.width() <= 0 || canvas.height() <= 0) return;
+    if (values.isEmpty() || canvas.width() <= 0 || canvas.height() <= 0) {
+      return;
+    }
     TooltipLayout layout = TooltipLayout.create(values, new Vector2(x, y), canvas, settings);
     graphics.draw(background, layout.bounds());
     layout.drawContents(graphics);

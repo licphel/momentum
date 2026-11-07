@@ -24,6 +24,7 @@
 
 package io.viki.momentum.input.binding;
 
+import io.viki.momentum.input.Input;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
@@ -200,8 +201,8 @@ public final class ControlPath {
    */
   public float value(InputSnapshot input) {
     double value = switch (device) {
-      case WHEEL -> (float) Math.max(Math.abs(wheel(input).x()), Math.max(Math.abs(wheel(input).y()),
-          Math.max(Math.abs(wheel(input).deltaX()), Math.abs(wheel(input).deltaY()))));
+      case WHEEL -> (float) Math.max(Math.abs(input(input).x()), Math.max(Math.abs(input(input).y()),
+          Math.max(Math.abs(input(input).deltaX()), Math.abs(input(input).deltaY()))));
       case KEYBOARD -> input.keyboard().isDown(KEYS[index]) ? 1 : 0;
       case MOUSE -> input.mouse().isDown(MouseButton.fromIndex(index)) ? 1 : 0;
       case GAMEPAD_BUTTON -> input.gamepad().connected() && input.gamepad().isDown(BUTTONS[index]) ? 1 : 0;
@@ -279,9 +280,9 @@ public final class ControlPath {
   }
 
   /**
-   * Reports whether this path represents a two-dimensional wheel source.
+   * Reports whether this path represents a two-dimensional axis source.
    *
-   * @return whether the path is a wheel source
+   * @return whether the path is an axis source
    */
   boolean isWheel() {
     return device == Device.WHEEL;
@@ -294,15 +295,15 @@ public final class ControlPath {
    * @return wheel state for the path
    * @throws IllegalStateException if this path is not a wheel source
    */
-  io.viki.momentum.input.Wheel wheel(InputSnapshot input) {
+  Input input(InputSnapshot input) {
     if (!isWheel()) {
-      throw new IllegalStateException("Control is not a Wheel: " + path);
+      throw new IllegalStateException("Control is not an axis input: " + path);
     }
     return switch (index) {
       case 0 -> input.mouse().scroll();
       case 1 -> input.gamepad().leftStick();
       case 2 -> input.gamepad().rightStick();
-      default -> throw new IllegalStateException("Invalid Wheel control: " + path);
+      default -> throw new IllegalStateException("Invalid axis control: " + path);
     };
   }
 

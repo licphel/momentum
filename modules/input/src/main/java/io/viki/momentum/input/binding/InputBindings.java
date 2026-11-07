@@ -1,7 +1,10 @@
 package io.viki.momentum.input.binding;
 
 import io.viki.momentum.codec.Codec;
-import io.viki.momentum.input.*;
+import io.viki.momentum.codec.nbt.CompoundNBT;
+import io.viki.momentum.input.Action;
+import io.viki.momentum.input.Input;
+import io.viki.momentum.input.InputMapping;
 
 import java.util.*;
 
@@ -22,7 +25,7 @@ public final class InputBindings implements InputMapping {
       DEFINITION_CODEC.listOf().mapOf();
   /** Codec for persistent binding definitions and their action associations. */
   public static final Codec<InputBindings> CODEC = Codec.object(value -> {
-    var tag = new io.viki.momentum.codec.nbt.CompoundNBT();
+    var tag = new CompoundNBT();
     Map<String, List<BindingDefinition>> definitions = new LinkedHashMap<>();
     value.bindings.forEach((action, bound) -> definitions.put(action.name(), bound.definitions));
     DEFINITIONS.writeField(tag, "bindings", definitions);
@@ -40,7 +43,7 @@ public final class InputBindings implements InputMapping {
    * Creates the live state representation for a set of definitions.
    *
    * @param definitions binding alternatives
-   * @return key- or wheel-backed live state
+   * @return live logical input state
    */
   private static Bound create(List<BindingDefinition> definitions) {
     Source[] sources = createSources0(definitions);
@@ -53,7 +56,7 @@ public final class InputBindings implements InputMapping {
    *
    * @param definitions binding alternatives to compile
    * @return compiled physical sources
-   * @throws IllegalArgumentException if definitions conflict or mix key and wheel controls
+   * @throws IllegalArgumentException if definitions conflict or mix digital and axis controls
    */
   private static Source[] createSources0(List<BindingDefinition> definitions) {
     Set<String> ids = new HashSet<>();
@@ -67,7 +70,7 @@ public final class InputBindings implements InputMapping {
       }
       Source source = new Source(definition);
       if (!result.isEmpty() && source.isWheel() != result.get(0).isWheel()) {
-        throw new IllegalArgumentException("An action cannot combine Key and Wheel bindings");
+        throw new IllegalArgumentException("An action cannot combine digital and axis bindings");
       }
       result.add(source);
     }
@@ -75,25 +78,23 @@ public final class InputBindings implements InputMapping {
   }
 
   @Override
-  @SuppressWarnings("unchecked")
-  public <T extends Input> T of(Action action) {
+  public Input of(Action action) {
     Bound bound = bindings.get(action);
     if (bound == null) {
       throw new IllegalArgumentException("Unbound action: " + action.name());
     }
-    return (T) bound.input();
+    return bound.input();
   }
 
   /**
    * Adds an action binding, combining controls within each definition and definitions as alternatives.
    *
-   * @param action logical action to bind
+   * @param action      logical action to bind
    * @param definitions binding alternatives for the action
-   * @param <T> expected input subtype
    * @return the action's live input state
    * @throws IllegalArgumentException if the action is already bound to a different definition
    */
-  public <T extends Input> T bind(Action action, BindingDefinition... definitions) {
+  public Input bind(Action action, BindingDefinition... definitions) {
     List<BindingDefinition> values = List.of(definitions);
     Bound existing = bindings.get(action);
     if (existing != null) {
@@ -109,9 +110,9 @@ public final class InputBindings implements InputMapping {
   /**
    * Replaces an action's configuration while preserving its live input object.
    *
-   * @param action logical action to rebind
+   * @param action      logical action to rebind
    * @param definitions replacement binding definitions
-   * @throws IllegalArgumentException if the action is unbound or changes between key and wheel input
+   * @throws IllegalArgumentException if the action is unbound or changes between digital and axis input
    */
   public void rebind(Action action, BindingDefinition... definitions) {
     Bound existing = bindings.get(action);
@@ -121,7 +122,7 @@ public final class InputBindings implements InputMapping {
     List<BindingDefinition> values = List.of(definitions);
     Source[] sources = createSources0(values);
     if (sources.length != 0 && (existing instanceof BoundWheel) != sources[0].isWheel()) {
-      throw new IllegalArgumentException("Rebinding cannot change an action between Key and Wheel: " + action);
+      throw new IllegalArgumentException("Rebinding cannot change an action between digital and axis input: " + action);
     }
     existing.definitions = values;
     existing.sources = sources;
@@ -146,25 +147,25 @@ public final class InputBindings implements InputMapping {
   /**
    * Begins interactive capture for an action.
    *
-   * @param action action whose binding is being replaced
+   * @param action   action whose binding is being replaced
    * @param snapshot current input state used to ignore controls already held
    * @return capture session whose result can be applied with {@link #rebind(Action, BindingDefinition[])}
    * @throws IllegalArgumentException if the action is unbound
    */
-  public InputRebind rebind(Action action, InputSnapshot snapshot) {
+  public RebindInfo rebind(Action action, InputSnapshot snapshot) {
     Bound bound = bindings.get(action);
     if (bound == null) {
       throw new IllegalArgumentException("Unbound action: " + action);
     }
     BindingDefinition original = bound.definitions.isEmpty()
         ? BindingDefinition.of(action.name()) : bound.definitions.get(0);
-    return new InputRebind(original, snapshot);
+    return new RebindInfo(original, snapshot);
   }
 
   /**
    * Advances every binding using the current input snapshot.
    *
-   * @param snapshot current physical input state
+   * @param snapshot     current physical input state
    * @param deltaSeconds elapsed time since the previous update
    */
   public void update(InputSnapshot snapshot, double deltaSeconds) {
@@ -198,7 +199,7 @@ public final class InputBindings implements InputMapping {
     abstract void clear();
   }
 
-  private static final class BoundKey extends Bound implements Key {
+  private static final class BoundKey extends Bound implements Input {
     private static final double REPEAT_DELAY = 0.4;
     private static final double REPEAT_INTERVAL = 0.08;
     private boolean down, pressed, released, repeated;
@@ -281,7 +282,7 @@ public final class InputBindings implements InputMapping {
     }
   }
 
-  private static final class BoundWheel extends Bound implements Wheel {
+  private static final class BoundWheel extends Bound implements Input {
     private double x, y, dx, dy;
     private boolean persistent;
 
@@ -300,7 +301,7 @@ public final class InputBindings implements InputMapping {
         if (!source.enabled) {
           continue;
         }
-        Wheel wheel = source.control.wheel(snapshot);
+        Input wheel = source.control.input(snapshot);
         x += wheel.x();
         y += wheel.y();
         dx += wheel.deltaX();
@@ -319,16 +320,6 @@ public final class InputBindings implements InputMapping {
     }
 
     @Override
-    public double deltaX() {
-      return dx;
-    }
-
-    @Override
-    public double deltaY() {
-      return dy;
-    }
-
-    @Override
     public double x() {
       return x;
     }
@@ -336,6 +327,16 @@ public final class InputBindings implements InputMapping {
     @Override
     public double y() {
       return y;
+    }
+
+    @Override
+    public double deltaX() {
+      return dx;
+    }
+
+    @Override
+    public double deltaY() {
+      return dy;
     }
 
     @Override
@@ -359,7 +360,7 @@ public final class InputBindings implements InputMapping {
       chord = paths.stream().skip(1).map(ControlPath::parse).toArray(ControlPath[]::new);
       for (ControlPath path : chord) {
         if (path.isWheel()) {
-          throw new IllegalArgumentException("A Wheel must be the first control of its binding");
+          throw new IllegalArgumentException("An axis control must be the first control of its binding");
         }
       }
     }

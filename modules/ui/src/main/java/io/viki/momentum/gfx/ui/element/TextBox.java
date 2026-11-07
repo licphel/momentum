@@ -25,18 +25,16 @@
 package io.viki.momentum.gfx.ui.element;
 
 import io.viki.momentum.gfx.text.Literal;
-import io.viki.momentum.gfx.text.TextBuilder;
 import io.viki.momentum.gfx.text.Text;
+import io.viki.momentum.gfx.text.TextBuilder;
 import io.viki.momentum.gfx.text.TextFormat;
 import io.viki.momentum.gfx.text.raster.Raster;
-import io.viki.momentum.gfx.ui.present.ElementRenderer;
 import io.viki.momentum.gfx.ui.HeadlessTextEditor;
-import io.viki.momentum.gfx.ui.present.TextBoxPresentation;
+import io.viki.momentum.gfx.ui.UIActions;
 import io.viki.momentum.gfx.ui.look.auto.AutoTextBoxRenderer;
-import io.viki.momentum.input.binding.InputModifiers;
-import io.viki.momentum.input.binding.KeyAction;
-import io.viki.momentum.input.binding.KeyCode;
-import io.viki.momentum.input.binding.MouseButton;
+import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.gfx.ui.present.TextBoxPresentation;
+import io.viki.momentum.input.Action;
 import io.viki.momentum.math.shape.Rectangle;
 import org.jspecify.annotations.Nullable;
 
@@ -221,8 +219,16 @@ public class TextBox extends Element {
   /**
    * Replaces the complete text.
    *
-   * @param value the replacement text
+   * @param text the replacement text
    */
+  public boolean insertText(String text) {
+    return editor.insertText(text);
+  }
+
+  public boolean deleteBackward() {
+    return editor.deleteBackward();
+  }
+
   public void setText(String value) {
     editor.setText(value);
   }
@@ -490,6 +496,42 @@ public class TextBox extends Element {
     return AutoTextBoxRenderer.INSTANCE;
   }
 
+  void placeCaretAtPointer(float x, float y) {
+    if (!enabled) {
+      return;
+    }
+    int index = Math.min(presentation().hitIndex(this, x, y), editor.text().length());
+    editor.setCursorIndex(index, false);
+    presentation().scrollCursorIntoView(this);
+  }
+
+  @Override
+  public boolean onAction(Action action) {
+    if (!enabled) {
+      return false;
+    }
+    if (action.equals(UIActions.CONFIRM)) {
+      return editor.onAction(UIActions.SUBMIT);
+    }
+    if (action.equals(UIActions.COPY)) {
+      copySelection();
+      return true;
+    }
+    if (action.equals(UIActions.CUT)) {
+      copySelection();
+      return editor.deleteSelection();
+    }
+    if (action.equals(UIActions.PASTE) && editor.editable()) {
+      Canvas canvas = owningCanvas();
+      return canvas != null && editor.insertText(canvas.pasteFromClipboard());
+    }
+    boolean handled = editor.onAction(action);
+    if (handled) {
+      presentation().scrollCursorIntoView(this);
+    }
+    return handled;
+  }
+
   @Override
   public boolean onMouseMove(float x, float y) {
     if (enabled && draggingSelection) {
@@ -501,61 +543,11 @@ public class TextBox extends Element {
   }
 
   @Override
-  public boolean onMouseButton(float x, float y, MouseButton button, KeyAction action, int modifiers) {
-    if (!enabled || button != MouseButton.LEFT || action == KeyAction.REPEAT) {
-      return false;
-    }
-    int index = Math.min(presentation().hitIndex(this, x, y), editor.text().length());
-    if (action == KeyAction.PRESS) {
-      editor.setCursorIndex(index, (modifiers & InputModifiers.SHIFT) != 0);
-      draggingSelection = true;
-    } else {
-      editor.setCursorIndex(index, true);
-      draggingSelection = false;
-    }
-    presentation().scrollCursorIntoView(this);
-    return true;
-  }
-
-  @Override
-  public boolean onKey(KeyCode key, KeyAction action, int modifiers) {
-    if (!enabled || action == KeyAction.RELEASE) {
-      return false;
-    }
-    boolean command = (modifiers & (InputModifiers.CONTROL | InputModifiers.SUPER)) != 0;
-    if (command && key == KeyCode.C) {
-      copySelection();
-      return true;
-    }
-    if (command && key == KeyCode.X) {
-      copySelection();
-      if (editor.editable()) {
-        editor.deleteSelection();
-      }
-      return true;
-    }
-    if (command && key == KeyCode.V && editor.editable()) {
-      Canvas canvas = owningCanvas();
-      return canvas != null && editor.insertText(canvas.pasteFromClipboard());
-    }
-    boolean handled = editor.onKey(key, action, modifiers);
-    if (handled) {
-      presentation().scrollCursorIntoView(this);
-    }
-    return handled;
-  }
-
-  @Override
   public boolean onCharacter(int codepoint) {
     if (!enabled) {
       return false;
     }
     return editor.onCharacter(codepoint);
-  }
-
-  @Override
-  public void onPointerCancel(MouseButton button) {
-    draggingSelection = false;
   }
 
   @Override

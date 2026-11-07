@@ -77,7 +77,6 @@ public final class GlfwDesktopView extends DesktopView {
   private long cursorHandle;
   private boolean closeRequested;
   private final GlfwJoystickInput joystickInput = new GlfwJoystickInput();
-  private long lastInputPoll;
 
   /** Creates an uninitialized GLFW display. */
   public GlfwDesktopView() {
@@ -228,16 +227,12 @@ public final class GlfwDesktopView extends DesktopView {
   /** Polls pending GLFW events. */
   @Override
   protected void onPollEvents() {
-    long now = System.nanoTime();
-    float delta = lastInputPoll == 0L ? 0F : (now - lastInputPoll) * 1.0E-9F;
-    lastInputPoll = now;
     try {
       glfwPollEvents();
     } catch (Exception ignored) {
       // Ignored
     }
     joystickInput.poll(snapshot(), focused);
-    bindings().update(snapshot(), delta);
   }
 
   @Override

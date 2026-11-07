@@ -25,11 +25,10 @@
 package io.viki.momentum.gfx.ui.element;
 
 import io.viki.momentum.gfx.text.Text;
-import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.gfx.ui.UIActions;
 import io.viki.momentum.gfx.ui.look.auto.AutoCheckBoxRenderer;
-import io.viki.momentum.input.binding.KeyAction;
-import io.viki.momentum.input.binding.KeyCode;
-import io.viki.momentum.input.binding.MouseButton;
+import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.input.Action;
 import io.viki.momentum.math.shape.Rectangle;
 import org.jspecify.annotations.Nullable;
 
@@ -216,38 +215,17 @@ public final class CheckBox extends Element {
   }
 
   @Override
+  public boolean onAction(Action action) {
+    if (action.equals(UIActions.CONFIRM) && enabled) {
+      setChecked(!checked, true);
+      return true;
+    }
+    return super.onAction(action);
+  }
+
+  @Override
   public boolean onMouseMove(float x, float y) {
     return enabled;
-  }
-
-  @Override
-  public boolean onMouseButton(float x, float y, MouseButton button, KeyAction action, int modifiers) {
-    if (!enabled || button != MouseButton.LEFT || action == KeyAction.REPEAT) {
-      return false;
-    }
-    if (action == KeyAction.PRESS) {
-      pressed = true;
-    } else if (pressed) {
-      pressed = false;
-      if (containsLocal(x, y)) {
-        setChecked(!checked, true);
-      }
-    }
-    return true;
-  }
-
-  @Override
-  public boolean onKey(KeyCode key, KeyAction action, int modifiers) {
-    if (!enabled || (key != KeyCode.ENTER && key != KeyCode.KP_ENTER)) {
-      return false;
-    }
-    if (action == KeyAction.PRESS) {
-      pressed = true;
-    } else if (action == KeyAction.RELEASE && pressed) {
-      pressed = false;
-      setChecked(!checked, true);
-    }
-    return true;
   }
 
   @Override
@@ -258,16 +236,6 @@ public final class CheckBox extends Element {
   @Override
   public void onPointerExit() {
     hovered = false;
-  }
-
-  @Override
-  public void onPointerCancel(MouseButton button) {
-    pressed = false;
-  }
-
-  @Override
-  public void onKeyCancel(KeyCode key) {
-    pressed = false;
   }
 
   @Override

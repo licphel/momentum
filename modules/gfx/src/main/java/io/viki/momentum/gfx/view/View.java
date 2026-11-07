@@ -42,7 +42,7 @@ public abstract class View implements AutoCloseable {
   public static final int DEFAULT_HEIGHT = 540;
 
   private final EventBus eventBus = new EventBus();
-  private final InputSnapshot snapshot = new InputSnapshot();
+  private final InputSnapshot snapshot = InputSnapshot.create();
   protected int width = DEFAULT_WIDTH;
   protected int height = DEFAULT_HEIGHT;
   protected boolean vsync = true;
@@ -67,10 +67,6 @@ public abstract class View implements AutoCloseable {
    *
    * @return mutable input snapshot owned by the display
    */
-  private final io.viki.momentum.input.binding.InputBindings bindings = new io.viki.momentum.input.binding.InputBindings();
-
-  public final io.viki.momentum.input.binding.InputBindings bindings() { return bindings; }
-
   public final InputSnapshot snapshot() {
     return snapshot;
   }
@@ -236,6 +232,7 @@ public abstract class View implements AutoCloseable {
       return;
     }
     initialized = false;
+    snapshot.endFrame();
     eventBus.clear();
     onClose();
   }

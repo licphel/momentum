@@ -1,11 +1,9 @@
 package io.viki.momentum.gfx.ui.element;
 
-import io.viki.momentum.math.util.Mutil;
-
-import io.viki.momentum.input.binding.InputModifiers;
-import io.viki.momentum.input.binding.KeyAction;
-import io.viki.momentum.input.binding.KeyCode;
+import io.viki.momentum.gfx.ui.UIActions;
+import io.viki.momentum.input.Action;
 import io.viki.momentum.math.shape.Rectangle;
+import io.viki.momentum.math.util.Mutil;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -64,24 +62,19 @@ public final class CommandBox extends TextBox {
   }
 
   @Override
-  public boolean onKey(KeyCode key, KeyAction action, int modifiers) {
-    if (!enabled() || action == KeyAction.RELEASE) {
+  public boolean onAction(Action action) {
+    if (!enabled()) {
       return false;
     }
-    if ((modifiers & InputModifiers.CONTROL) != 0 && (key == KeyCode.LEFT || key == KeyCode.RIGHT)) {
-      return false;
-    }
-    if (editable() && (key == KeyCode.UP || key == KeyCode.DOWN)) {
-      navigate(key == KeyCode.UP ? -1 : 1);
+    if (action.equals(UIActions.UP)) {
+      navigate(-1);
       return true;
     }
-    if (key == KeyCode.ENTER || key == KeyCode.KP_ENTER) {
-      if (editable() && action == KeyAction.PRESS) {
-        return super.onKey(key, action, modifiers);
-      }
+    if (action.equals(UIActions.DOWN)) {
+      navigate(1);
       return true;
     }
-    return super.onKey(key, action, modifiers);
+    return super.onAction(action);
   }
 
   /**

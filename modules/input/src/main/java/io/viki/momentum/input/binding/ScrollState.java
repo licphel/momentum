@@ -24,10 +24,10 @@
 
 package io.viki.momentum.input.binding;
 
-import io.viki.momentum.input.Wheel;
+import io.viki.momentum.input.Input;
 
 /** Mutable owner-thread input state. Relative units are wheel ticks; stick positions are normalized. */
-public final class ScrollState implements Wheel {
+public final class ScrollState implements Input {
   private final boolean persistent;
   private double x;
   private double y;
@@ -41,26 +41,6 @@ public final class ScrollState implements Wheel {
    */
   public ScrollState(boolean persistent) {
     this.persistent = persistent;
-  }
-
-  /**
-   * Returns the accumulated horizontal change for this frame.
-   *
-   * @return horizontal delta
-   */
-  @Override
-  public double deltaX() {
-    return deltaX;
-  }
-
-  /**
-   * Returns the accumulated vertical change for this frame.
-   *
-   * @return vertical delta
-   */
-  @Override
-  public double deltaY() {
-    return deltaY;
   }
 
   /**
@@ -81,6 +61,26 @@ public final class ScrollState implements Wheel {
   @Override
   public double y() {
     return y;
+  }
+
+  /**
+   * Returns the accumulated horizontal change for this frame.
+   *
+   * @return horizontal delta
+   */
+  @Override
+  public double deltaX() {
+    return deltaX;
+  }
+
+  /**
+   * Returns the accumulated vertical change for this frame.
+   *
+   * @return vertical delta
+   */
+  @Override
+  public double deltaY() {
+    return deltaY;
   }
 
   /**

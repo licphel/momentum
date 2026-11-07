@@ -31,7 +31,7 @@ import java.util.*;
  * Collects a chord until any captured control is released; callers explicitly apply or discard the result.
  * Does not mutate the active profile and never treats a particular physical key as cancellation.
  */
-public final class InputRebind {
+public final class RebindInfo {
   private final List<ControlPath> controls;
   private final BindingDefinition original;
   private final boolean[] blocked;
@@ -44,7 +44,7 @@ public final class InputRebind {
    * @param original binding whose thresholds and identifier are retained
    * @param input    current input used to ignore controls already held
    */
-  public InputRebind(BindingDefinition original, InputSnapshot input) {
+  public RebindInfo(BindingDefinition original, InputSnapshot input) {
     this.original = original;
     boolean wheel = !original.controls().isEmpty() && ControlPath.parse(original.controls().get(0)).isWheel();
     controls = controls(input, wheel);
@@ -142,7 +142,7 @@ public final class InputRebind {
         continue;
       }
       if (strength >= original.pressPoint() || control.pressed(input)) {
-        // A Wheel action has one two-dimensional source, optionally gated by buttons.
+        // An axis action has one two-dimensional source, optionally gated by buttons.
         if (control.isWheel() && captured.values().stream().anyMatch(value -> value.isWheel()
             && !value.channel().equals(control.channel()))) {
           continue;

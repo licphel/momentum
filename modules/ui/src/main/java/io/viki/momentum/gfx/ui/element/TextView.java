@@ -24,10 +24,10 @@
 
 package io.viki.momentum.gfx.ui.element;
 
-import io.viki.momentum.gfx.text.TextBuilder;
 import io.viki.momentum.gfx.text.Text;
-import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.gfx.text.TextBuilder;
 import io.viki.momentum.gfx.ui.look.auto.AutoTextViewRenderer;
+import io.viki.momentum.gfx.ui.present.ElementRenderer;
 import io.viki.momentum.math.shape.Rectangle;
 import org.jspecify.annotations.Nullable;
 

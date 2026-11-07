@@ -25,11 +25,11 @@
 package io.viki.momentum.gfx.ui.look.auto;
 
 import io.viki.momentum.gfx.text.Text;
+import io.viki.momentum.gfx.ui.present.TooltipLayout;
 import io.viki.momentum.gfx.util.impl.Graphics;
+import io.viki.momentum.math.Vector2;
 import io.viki.momentum.math.shape.Rectangle;
 
-import io.viki.momentum.gfx.ui.present.TooltipLayout;
-import io.viki.momentum.math.Vector2;
 import java.util.List;
 
 /**
@@ -59,7 +59,9 @@ public final class AutoTooltipRenderer {
    * @param y        top coordinate of the tooltip surface
    */
   public static void render(Graphics graphics, List<Text> values, float x, float y, Rectangle canvas) {
-    if (values.isEmpty() || canvas.width() <= 0 || canvas.height() <= 0) return;
+    if (values.isEmpty() || canvas.width() <= 0 || canvas.height() <= 0) {
+      return;
+    }
     TooltipLayout layout = TooltipLayout.create(values, new Vector2(x, y), canvas, SETTINGS);
     AutoRendererSupport.fill(graphics, layout.bounds(), AutoRendererSupport.POPUP_SURFACE);
     AutoRendererSupport.drawBoundary(graphics, layout.bounds(), AutoRendererSupport.OUTLINE);

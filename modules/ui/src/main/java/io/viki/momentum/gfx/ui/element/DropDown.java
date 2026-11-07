@@ -25,13 +25,12 @@
 package io.viki.momentum.gfx.ui.element;
 
 import io.viki.momentum.gfx.text.Text;
-import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.gfx.ui.UIActions;
 import io.viki.momentum.gfx.ui.look.auto.AutoDropDownOptionRenderer;
 import io.viki.momentum.gfx.ui.look.auto.AutoDropDownPopupRenderer;
 import io.viki.momentum.gfx.ui.look.auto.AutoDropDownRenderer;
-import io.viki.momentum.input.binding.KeyAction;
-import io.viki.momentum.input.binding.KeyCode;
-import io.viki.momentum.input.binding.MouseButton;
+import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.input.Action;
 import io.viki.momentum.math.shape.Rectangle;
 import org.jspecify.annotations.Nullable;
 
@@ -288,45 +287,32 @@ public final class DropDown extends Element {
   }
 
   @Override
-  public boolean onMouseMove(float x, float y) {
-    return enabled;
-  }
-
-  @Override
-  public boolean onMouseButton(float x, float y, MouseButton button, KeyAction action, int modifiers) {
-    if (!enabled || button != MouseButton.LEFT) {
+  public boolean onAction(Action action) {
+    if (!enabled) {
       return false;
     }
-    if (action == KeyAction.RELEASE && containsLocal(x, y)) {
+    if (action.equals(UIActions.CONFIRM)) {
       setExpanded(!expanded);
-    }
-    return true;
-  }
-
-  @Override
-  public boolean onKey(KeyCode key, KeyAction action, int modifiers) {
-    if (!enabled || action == KeyAction.RELEASE) {
-      return false;
-    }
-    if (key == KeyCode.ENTER || key == KeyCode.KP_ENTER || key == KeyCode.SPACE) {
-      if (action == KeyAction.PRESS) {
-        setExpanded(!expanded);
-      }
       return true;
     }
-    if (key == KeyCode.ESCAPE && expanded) {
+    if (expanded && action.equals(UIActions.CANCEL)) {
       setExpanded(false);
       return true;
     }
-    if (key == KeyCode.UP) {
+    if (expanded && action.equals(UIActions.UP)) {
       select(Math.max(0, selectedIndex - 1), true);
       return true;
     }
-    if (key == KeyCode.DOWN) {
+    if (expanded && action.equals(UIActions.DOWN)) {
       select(Math.min(options.size() - 1, selectedIndex + 1), true);
       return true;
     }
-    return false;
+    return super.onAction(action);
+  }
+
+  @Override
+  public boolean onMouseMove(float x, float y) {
+    return enabled;
   }
 
   @Override
@@ -429,17 +415,38 @@ public final class DropDown extends Element {
     }
 
     @Override
+    public boolean onAction(Action action) {
+      if (!scrollBar.visible()) {
+        return false;
+      }
+      if (action.equals(UIActions.UP)) {
+        scrollBar.setValue(scrollBar.value() - scrollBar.step());
+        updateLayout();
+        return true;
+      }
+      if (action.equals(UIActions.DOWN)) {
+        scrollBar.setValue(scrollBar.value() + scrollBar.step());
+        updateLayout();
+        return true;
+      }
+      return super.onAction(action);
+    }
+
+    @Override
     public boolean onMouseMove(float x, float y) {
       return expanded;
     }
 
     @Override
-    public boolean onScroll(float x, float y, double deltaX, double deltaY) {
-      double delta = deltaY != 0.0 ? deltaY : deltaX;
-      if (!scrollBar.visible() || delta == 0.0) {
+    public boolean handleScroll(double deltaX, double deltaY) {
+      if (!scrollBar.visible()) {
         return false;
       }
-      scrollBar.setValue(scrollBar.value() - Math.copySign(scrollBar.step(), delta));
+      double delta = deltaY != 0.0 ? deltaY : deltaX;
+      if (delta == 0.0) {
+        return false;
+      }
+      scrollBar.setValue(scrollBar.value() - delta * scrollBar.step());
       updateLayout();
       return true;
     }
@@ -495,7 +502,6 @@ public final class DropDown extends Element {
   public final class OptionPart extends Element {
     private final int index;
     private boolean optionHovered;
-    private boolean pressed;
 
     private OptionPart(int index) {
       super(Rectangle.ZERO);
@@ -540,24 +546,6 @@ public final class DropDown extends Element {
     }
 
     @Override
-    public boolean onMouseButton(float x, float y, MouseButton button, KeyAction action,
-                                 int modifiers) {
-      if (!enabled || !expanded || button != MouseButton.LEFT) {
-        return false;
-      }
-      if (action == KeyAction.PRESS) {
-        pressed = true;
-      } else if (action == KeyAction.RELEASE && pressed) {
-        pressed = false;
-        if (containsLocal(x, y)) {
-          select(index, true);
-          setExpanded(false);
-        }
-      }
-      return true;
-    }
-
-    @Override
     public void onPointerEnter() {
       optionHovered = true;
     }
@@ -565,11 +553,6 @@ public final class DropDown extends Element {
     @Override
     public void onPointerExit() {
       optionHovered = false;
-    }
-
-    @Override
-    public void onPointerCancel(MouseButton button) {
-      pressed = false;
     }
   }
 }

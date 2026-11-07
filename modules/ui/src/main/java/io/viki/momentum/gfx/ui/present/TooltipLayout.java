@@ -1,12 +1,11 @@
 package io.viki.momentum.gfx.ui.present;
 
-import io.viki.momentum.math.util.Mutil;
-
-import io.viki.momentum.gfx.text.TextBuilder;
 import io.viki.momentum.gfx.text.Text;
+import io.viki.momentum.gfx.text.TextBuilder;
 import io.viki.momentum.gfx.util.impl.Graphics;
 import io.viki.momentum.math.Vector2;
 import io.viki.momentum.math.shape.Rectangle;
+import io.viki.momentum.math.util.Mutil;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,11 +17,11 @@ import java.util.List;
  * thread because its text values may be mutable and its drawing operations use a UI graphics
  * context; instances are not thread-safe.
  *
- * @param bounds the tooltip bounds constrained to the canvas
- * @param lines the wrapped text lines and their measured bounds
+ * @param bounds   the tooltip bounds constrained to the canvas
+ * @param lines    the wrapped text lines and their measured bounds
  * @param paddingX horizontal inset between the tooltip edge and its contents
  * @param paddingY vertical inset between the tooltip edge and its contents
- * @param lineGap vertical spacing between adjacent lines
+ * @param lineGap  vertical spacing between adjacent lines
  */
 public record TooltipLayout(Rectangle bounds, List<Line> lines, float paddingX, float paddingY, float lineGap) {
   /** Default maximum tooltip width including horizontal padding, in logical canvas units. */
@@ -33,11 +32,11 @@ public record TooltipLayout(Rectangle bounds, List<Line> lines, float paddingX, 
   /**
    * Creates a layout with an immutable copy of its line list.
    *
-   * @param bounds the tooltip bounds
-   * @param lines the wrapped text lines and their measured bounds
+   * @param bounds   the tooltip bounds
+   * @param lines    the wrapped text lines and their measured bounds
    * @param paddingX horizontal inset between the tooltip edge and its contents
    * @param paddingY vertical inset between the tooltip edge and its contents
-   * @param lineGap vertical spacing between adjacent lines
+   * @param lineGap  vertical spacing between adjacent lines
    */
   public TooltipLayout {
     lines = List.copyOf(lines);
@@ -49,9 +48,9 @@ public record TooltipLayout(Rectangle bounds, List<Line> lines, float paddingX, 
    * <p>The resulting bounds are constrained to the canvas, and the supplied text entries are
    * measured in their original order.
    *
-   * @param values text entries to place on separate lines
-   * @param origin requested top-left position of the tooltip
-   * @param canvas visible area that contains the tooltip
+   * @param values   text entries to place on separate lines
+   * @param origin   requested top-left position of the tooltip
+   * @param canvas   visible area that contains the tooltip
    * @param settings spacing and width limits for the layout
    * @return the measured tooltip layout
    */
@@ -84,7 +83,7 @@ public record TooltipLayout(Rectangle bounds, List<Line> lines, float paddingX, 
    * Creates a mutable text wrapper around source text with a maximum line width.
    *
    * @param source text to wrap without modifying it
-   * @param width maximum line width in text-layout units
+   * @param width  maximum line width in text-layout units
    * @return a new text value configured with the requested width
    */
   static Text wrap(Text source, float width) {
@@ -98,7 +97,7 @@ public record TooltipLayout(Rectangle bounds, List<Line> lines, float paddingX, 
    * four sides. Canvas origins other than zero are supported.
    *
    * @param requested desired popup bounds
-   * @param canvas available canvas bounds
+   * @param canvas    available canvas bounds
    * @return bounds fully contained within the canvas inset
    */
   public static Rectangle constrain(Rectangle requested, Rectangle canvas) {
@@ -160,7 +159,7 @@ public record TooltipLayout(Rectangle bounds, List<Line> lines, float paddingX, 
    *
    * @param paddingX horizontal inset, which must be nonnegative
    * @param paddingY vertical inset, which must be nonnegative
-   * @param lineGap vertical gap between lines, which must be nonnegative
+   * @param lineGap  vertical gap between lines, which must be nonnegative
    * @param maxWidth maximum tooltip width including horizontal padding, in logical canvas units
    */
   public record Settings(float paddingX, float paddingY, float lineGap, float maxWidth) {
@@ -169,7 +168,7 @@ public record TooltipLayout(Rectangle bounds, List<Line> lines, float paddingX, 
      *
      * @param paddingX horizontal inset, which must be nonnegative
      * @param paddingY vertical inset, which must be nonnegative
-     * @param lineGap vertical gap between lines, which must be nonnegative
+     * @param lineGap  vertical gap between lines, which must be nonnegative
      * @param maxWidth maximum tooltip width including horizontal padding, in logical canvas units
      * @throws IllegalArgumentException if a padding or gap is negative, or {@code maxWidth} is not positive
      */
@@ -186,7 +185,7 @@ public record TooltipLayout(Rectangle bounds, List<Line> lines, float paddingX, 
    * <p>The record is an immutable carrier, but thread safety of {@code text} follows the supplied
    * {@link Text} implementation.
    *
-   * @param text text value for this line
+   * @param text   text value for this line
    * @param bounds measured bounds of the line
    */
   public record Line(Text text, Rectangle bounds) {

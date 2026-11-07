@@ -26,12 +26,15 @@ package io.viki.momentum.gfx.ui.element;
 
 import io.viki.momentum.gfx.math.TransformHandler;
 import io.viki.momentum.gfx.ui.Resolution;
+import io.viki.momentum.gfx.ui.TextInputService;
+import io.viki.momentum.gfx.ui.UIActions;
 import io.viki.momentum.gfx.ui.present.ElementTreeRenderer;
 import io.viki.momentum.gfx.util.impl.Graphics;
 import io.viki.momentum.gfx.view.View;
+import io.viki.momentum.input.Action;
+import io.viki.momentum.input.Input;
+import io.viki.momentum.input.InputMapping;
 import io.viki.momentum.input.binding.InputSnapshot;
-import io.viki.momentum.input.binding.KeyAction;
-import io.viki.momentum.input.binding.KeyCode;
 import io.viki.momentum.input.binding.MouseButton;
 import io.viki.momentum.math.Vector2;
 import io.viki.momentum.math.shape.Rectangle;
@@ -51,6 +54,10 @@ public class Canvas extends Element implements AutoCloseable {
   private final InputRouter inputRouter;
   private @Nullable Element focusedElement;
   private boolean closed;
+  private @Nullable ScreenKeyboard keyboard;
+  private @Nullable Element keyboardReturnFocus;
+  private @Nullable TextBox platformReturnFocus;
+  private TextInputService platformKeyboard = TextInputService.NONE;
 
   /**
    * Creates a canvas using the process-wide renderer dispatcher.
@@ -180,6 +187,12 @@ public class Canvas extends Element implements AutoCloseable {
         logicalScale, transformHandler), renderer);
   }
 
+  /**
+   * Checks whether an element and every ancestor up to this canvas is visible.
+   *
+   * @param element element whose ancestor chain is checked
+   * @return {@code true} when the element is visible through the entire hierarchy
+   */
   private static boolean isEffectivelyVisible(Element element) {
     @Nullable Element current = element;
     while (current != null) {
@@ -189,6 +202,199 @@ public class Canvas extends Element implements AutoCloseable {
       current = current.parent();
     }
     return true;
+  }
+
+  /** Dismisses any platform or in-canvas text input surface and clears its return focus. */
+  public void dismissTextInput() {
+    closeKeyboard(false);
+    platformKeyboard.dismiss();
+    platformReturnFocus = null;
+  }
+
+  /**
+   * Reports whether a platform or in-canvas text input surface is active.
+   *
+   * @return {@code true} when text input currently owns a keyboard surface
+   */
+  public boolean textInputActive() {
+    return keyboard != null || platformKeyboard.isActive();
+  }
+
+  /**
+   * Opens platform text input or falls back to the in-canvas keyboard.
+   *
+   * @param target editable text box that requested text input
+   * @param service platform keyboard service to try first
+   */
+  private void openKeyboard(TextBox target, TextInputService service) {
+    if (!target.editable() || keyboard != null) {
+      return;
+    }
+    platformKeyboard = service;
+    if (service.open(target.multiline())) {
+      platformReturnFocus = target;
+      return;
+    }
+    keyboardReturnFocus = target;
+    keyboard = new ScreenKeyboard(this, target);
+    add(keyboard);
+    requestFocus(keyboard.children().get(0));
+  }
+
+  /**
+   * Closes the in-canvas keyboard and optionally restores the edited text.
+   *
+   * @param cancel whether the active keyboard editor should restore its original value
+   */
+  void closeKeyboard(boolean cancel) {
+    ScreenKeyboard current = keyboard;
+    if (current == null) {
+      return;
+    }
+    if (cancel) {
+      current.restore();
+    }
+    keyboard = null;
+    remove(current);
+    Element previous = keyboardReturnFocus;
+    keyboardReturnFocus = null;
+    if (previous != null && isAttached(previous) && isEffectivelyVisible(previous) && previous.acceptsFocus()) {
+      requestFocus(previous);
+    }
+  }
+
+  /**
+   * Returns the current pointer position in logical canvas coordinates.
+   *
+   * @return logical pointer position
+   */
+  public Vector2 pointerPosition() {
+    return inputRouter.pointerPosition();
+  }
+
+  /**
+   * Routes physical pointer input and keyboard editing actions for focused text controls.
+   *
+   * @param inputs logical actions used for keyboard and pointer routing
+   * @param input current physical input snapshot
+   * @param textInput platform text input service to use for editable controls
+   * @return {@code true} when a focused action was canceled
+   * @throws IllegalStateException if the canvas has been closed
+   */
+  public boolean updateActions(InputMapping inputs, InputSnapshot input,
+                               TextInputService textInput) {
+    updateLayout();
+    inputRouter.beginFrame(input);
+    if (platformKeyboard.isActive()) {
+      return false;
+    }
+    TextBox previous = platformReturnFocus;
+    platformReturnFocus = null;
+    if (previous != null && isAttached(previous) && isEffectivelyVisible(previous) && previous.acceptsFocus()) {
+      requestFocus(previous);
+    }
+    inputRouter.updatePointerButtons(input);
+    routeMouseButton(input, inputs, textInput, MouseButton.LEFT, UIActions.CONFIRM);
+    routeMouseButton(input, inputs, textInput, MouseButton.RIGHT, UIActions.SECONDARY);
+    routeMouseButton(input, inputs, textInput, MouseButton.MIDDLE, UIActions.MIDDLE);
+    boolean cancelled = routeTextControlActions(inputs);
+    applyScrollAction(inputs);
+    inputRouter.updateDrag();
+    return cancelled;
+  }
+
+  /**
+   * Routes one physical mouse-button transition to text editing or the element tree.
+   *
+   * @param input current physical input snapshot
+   * @param inputs logical action mapping
+   * @param textInput platform text input service
+   * @param button physical button being routed
+   * @param action logical action associated with the button
+   */
+  private void routeMouseButton(InputSnapshot input, InputMapping inputs,
+                                TextInputService textInput, MouseButton button, Action action) {
+    if (!input.mouse().isTransitioned(button)) {
+      return;
+    }
+    if (button == MouseButton.LEFT && inputRouter.hoveredElement() instanceof TextBox text
+        && !(text instanceof CommandBox)) {
+      Rectangle area = text.absoluteBounds();
+      Vector2 pointer = inputRouter.pointerPosition();
+      text.placeCaretAtPointer(pointer.x() - area.minX(), pointer.y() - area.minY());
+      openKeyboard(text, textInput);
+      inputRouter.markAccepted(inputs.of(action));
+      return;
+    }
+    inputRouter.dispatchPointerAction(action, inputs);
+  }
+
+  /**
+   * Routes navigation, confirmation, and cancellation actions to the focused text control.
+   *
+   * @param inputs logical action mapping
+   * @return {@code true} when cancellation was consumed by a focused control
+   */
+  private boolean routeTextControlActions(InputMapping inputs) {
+    Element focus = focusedElement();
+    if (focus instanceof TextBox) {
+      for (Action action : List.of(UIActions.UP, UIActions.DOWN, UIActions.LEFT, UIActions.RIGHT)) {
+        Input input = inputs.of(action);
+        if (input.transitionedOrRepeated()) {
+          inputRouter.dispatchFocusedAction(action, inputs);
+        }
+      }
+      if (focus instanceof CommandBox && inputs.of(UIActions.CONFIRM).transitioned()) {
+        inputRouter.dispatchFocusedAction(UIActions.CONFIRM, inputs);
+      }
+    }
+    if (keyboard != null && inputs.of(UIActions.CANCEL).transitioned()) {
+      boolean cancelled = cancelFocusedAction(inputs);
+      if (cancelled) {
+        inputRouter.markAccepted(inputs.of(UIActions.CANCEL));
+      }
+      return cancelled;
+    }
+    return false;
+  }
+
+  /**
+   * Routes the configured scroll action to the hovered or focused element.
+   *
+   * @param inputs logical action mapping
+   */
+  private void applyScrollAction(InputMapping inputs) {
+    Input wheel;
+    try {
+      wheel = inputs.of(UIActions.SCROLL);
+    } catch (IllegalArgumentException ignored) {
+      return;
+    }
+    if (inputRouter.dispatchScroll(wheel.deltaX(), wheel.deltaY())) {
+      inputRouter.markAccepted(wheel);
+    }
+  }
+
+  /**
+   * Propagates cancellation through the focused element hierarchy and clears focus.
+   *
+   * @param inputs logical action mapping
+   * @return {@code true} when an element consumed cancellation or focus was present
+   */
+  private boolean cancelFocusedAction(InputMapping inputs) {
+    Element target = focusedElement();
+    if (target == null) {
+      return false;
+    }
+    boolean consumed = false;
+    for (Element current = target; current != null && current != this; current = current.parent()) {
+      if (current.handleAction(UIActions.CANCEL, inputs)) {
+        consumed = true;
+        break;
+      }
+    }
+    clearFocus();
+    return consumed || target != this;
   }
 
   /**
@@ -253,46 +459,46 @@ public class Canvas extends Element implements AutoCloseable {
   }
 
   /**
-   * Routes a mouse button event to the element under the pointer.
+   * Routes a physical pointer move in input coordinates to the element tree.
    *
-   * @param button    mouse button key code
-   * @param action    press or release action
-   * @param inputX    input-space horizontal coordinate
-   * @param inputY    input-space vertical coordinate
-   * @param modifiers active modifier mask
-   * @return {@code true} when an element consumed the event
-   * @throws IllegalStateException if the canvas has been closed
-   */
-  public boolean dispatchMouseButton(MouseButton button, KeyAction action, double inputX,
-                                     double inputY, int modifiers) {
-    return inputRouter.dispatchMouseButton(button, action, inputX, inputY, modifiers);
-  }
-
-  /**
-   * Routes a scroll-wheel event to the element under the pointer.
-   *
-   * @param deltaX horizontal scroll amount
-   * @param deltaY vertical scroll amount
    * @param inputX input-space horizontal coordinate
    * @param inputY input-space vertical coordinate
-   * @return {@code true} when an element consumed the event
-   * @throws IllegalStateException if the canvas has been closed
    */
-  public boolean dispatchScroll(double deltaX, double deltaY, double inputX, double inputY) {
-    return inputRouter.dispatchScroll(deltaX, deltaY, inputX, inputY);
+  public void handleMouseMove(double inputX, double inputY) {
+    inputRouter.dispatchMouseMove(inputX, inputY);
   }
 
   /**
-   * Routes a key event to the focused element.
+   * Routes a logical action and exposes the complete input mapping to the target.
    *
-   * @param key       key code
-   * @param action    press, repeat, or release action
-   * @param modifiers active modifier mask
-   * @return {@code true} when the focused element consumed the event
-   * @throws IllegalStateException if the canvas has been closed
+   * @param action logical action to dispatch
+   * @param inputs input mapping used by the target
+   * @return {@code true} when an element consumes the action
    */
-  public boolean dispatchKey(KeyCode key, KeyAction action, int modifiers) {
-    return inputRouter.dispatchKey(key, action, modifiers);
+  public boolean handleAction(Action action, InputMapping inputs) {
+    return inputRouter.dispatchAction(action, inputs);
+  }
+
+  /**
+   * Routes an exact wheel delta to the currently hovered or focused element.
+   *
+   * @param deltaX horizontal wheel delta
+   * @param deltaY vertical wheel delta
+   * @return {@code true} when an element consumes the scroll event
+   */
+  public boolean handleScroll(double deltaX, double deltaY) {
+    return inputRouter.dispatchScroll(deltaX, deltaY);
+  }
+
+  /**
+   * Routes a drag position in input coordinates to the currently hovered element.
+   *
+   * @param inputX input-space horizontal coordinate
+   * @param inputY input-space vertical coordinate
+   * @return {@code true} when an element consumes the drag event
+   */
+  public boolean handleDrag(double inputX, double inputY) {
+    return inputRouter.dispatchDrag(inputX, inputY);
   }
 
   /**
@@ -338,7 +544,12 @@ public class Canvas extends Element implements AutoCloseable {
     return removed;
   }
 
-  /** Brings the direct window under a logical pointer position above its sibling windows. */
+  /**
+   * Brings the direct window under a logical pointer position above its sibling windows.
+   *
+   * @param x logical horizontal pointer coordinate
+   * @param y logical vertical pointer coordinate
+   */
   void bringWindowToFrontAt(float x, float y) {
     ensureOpen();
     List<Element> elements = children();
@@ -380,7 +591,9 @@ public class Canvas extends Element implements AutoCloseable {
   }
 
   /**
-   * Requests a relocation to all element's bounds.
+   * Updates the canvas bounds and lays out all attached elements for the current resolution.
+   *
+   * @throws IllegalStateException if the canvas has been closed
    */
   public void updateLayout() {
     ensureOpen();
@@ -449,6 +662,8 @@ public class Canvas extends Element implements AutoCloseable {
     if (closed) {
       return;
     }
+    closeKeyboard(false);
+    platformKeyboard.dismiss();
     inputRouter.close();
     context.close();
     setFocusedElement(null);

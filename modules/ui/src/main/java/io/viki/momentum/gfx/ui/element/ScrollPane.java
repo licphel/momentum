@@ -24,10 +24,10 @@
 
 package io.viki.momentum.gfx.ui.element;
 
-import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.gfx.ui.UIActions;
 import io.viki.momentum.gfx.ui.look.auto.AutoScrollPaneRenderer;
-import io.viki.momentum.input.binding.KeyAction;
-import io.viki.momentum.input.binding.KeyCode;
+import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.input.Action;
 import io.viki.momentum.math.shape.Rectangle;
 
 /**
@@ -256,33 +256,56 @@ public final class ScrollPane extends Element {
   }
 
   @Override
+  public boolean onAction(Action action) {
+    if (action.equals(UIActions.UP)) {
+      if (!verticalBar.visible()) {
+        return false;
+      }
+      verticalBar.setValue(verticalBar.value() - verticalBar.step());
+      positionContent();
+      return true;
+    }
+    if (action.equals(UIActions.DOWN)) {
+      if (!verticalBar.visible()) {
+        return false;
+      }
+      verticalBar.setValue(verticalBar.value() + verticalBar.step());
+      positionContent();
+      return true;
+    }
+    if (action.equals(UIActions.LEFT)) {
+      if (!horizontalBar.visible()) {
+        return false;
+      }
+      horizontalBar.setValue(horizontalBar.value() - horizontalBar.step());
+      positionContent();
+      return true;
+    }
+    if (action.equals(UIActions.RIGHT)) {
+      if (!horizontalBar.visible()) {
+        return false;
+      }
+      horizontalBar.setValue(horizontalBar.value() + horizontalBar.step());
+      positionContent();
+      return true;
+    }
+    return super.onAction(action);
+  }
+
+  @Override
   public boolean onMouseMove(float x, float y) {
     return true;
   }
 
   @Override
-  public boolean onScroll(float x, float y, double deltaX, double deltaY) {
-    if (verticalBar.visible() && deltaY != 0.0) {
-      verticalBar.setValue(verticalBar.value() - Math.copySign(verticalBar.step(), deltaY));
+  public boolean handleScroll(double deltaX, double deltaY) {
+    if (deltaY != 0.0 && verticalBar.visible()) {
+      verticalBar.setValue(verticalBar.value() - deltaY * verticalBar.step());
       positionContent();
       return true;
     }
-    if (horizontalBar.visible() && deltaX != 0.0) {
-      horizontalBar.setValue(horizontalBar.value() - Math.copySign(horizontalBar.step(), deltaX));
-      positionContent();
-      return true;
-    }
-    return false;
-  }
-
-  @Override
-  public boolean onKey(KeyCode key, KeyAction action, int modifiers) {
-    if (action == KeyAction.RELEASE || !verticalBar.visible()) {
-      return false;
-    }
-    if (key == KeyCode.PAGE_UP || key == KeyCode.PAGE_DOWN) {
-      double direction = key == KeyCode.PAGE_UP ? -1.0 : 1.0;
-      verticalBar.setValue(verticalBar.value() + direction * viewportHeight);
+    if (deltaX != 0.0 && horizontalBar.visible()) {
+      horizontalBar.setValue(horizontalBar.value() - deltaX * horizontalBar.step());
       positionContent();
       return true;
     }

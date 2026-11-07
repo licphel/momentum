@@ -2,9 +2,9 @@ package io.viki.momentum.gfx.ui.look.custom;
 
 import io.viki.momentum.gfx.text.TextFormat;
 import io.viki.momentum.gfx.texture.Drawable2D;
-import io.viki.momentum.gfx.ui.present.ElementRenderer;
 import io.viki.momentum.gfx.ui.element.Element;
 import io.viki.momentum.gfx.ui.element.TextBox;
+import io.viki.momentum.gfx.ui.present.ElementRenderer;
 import io.viki.momentum.gfx.ui.present.TextBoxContent;
 import io.viki.momentum.gfx.ui.present.TextBoxPresentation;
 import io.viki.momentum.gfx.util.impl.Graphics;

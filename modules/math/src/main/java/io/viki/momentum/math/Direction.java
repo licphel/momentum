@@ -81,6 +81,10 @@ public enum Direction {
    */
   public final int[] offset;
   /**
+   * Directional normalized vector.
+   */
+  public final Vector2d dirVec;
+  /**
    * Angle in degrees (East = 0°, counter-clockwise positive).
    */
   public final float angle;
@@ -93,6 +97,7 @@ public enum Direction {
     offset = new int[] {dx, dy};
     this.angle = angle;
     this.index = index;
+    dirVec = new Vector2d(dx, dy).normalize();
   }
 
   /**

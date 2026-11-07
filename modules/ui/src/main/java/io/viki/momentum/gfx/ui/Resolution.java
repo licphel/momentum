@@ -68,17 +68,17 @@ public final class Resolution {
   /**
    * Creates a resolution mapping with validated framebuffer and logical dimensions.
    *
-   * @param width framebuffer width in pixels
-   * @param height framebuffer height in pixels
-   * @param logicalWidth minimum logical canvas width
+   * @param width         framebuffer width in pixels
+   * @param height        framebuffer height in pixels
+   * @param logicalWidth  minimum logical canvas width
    * @param logicalHeight minimum logical canvas height
-   * @param automatic whether to select the scale from the framebuffer size
-   * @param onlyInteger whether automatic scale selection uses integer increments
-   * @param fixedScale fixed scale or the starting scale for automatic selection
-   * @param logicalScale additional multiplier applied to the selected scale
-   * @param handler backend coordinate conversion handler
+   * @param automatic     whether to select the scale from the framebuffer size
+   * @param onlyInteger   whether automatic scale selection uses integer increments
+   * @param fixedScale    fixed scale or the starting scale for automatic selection
+   * @param logicalScale  additional multiplier applied to the selected scale
+   * @param handler       backend coordinate conversion handler
    * @throws IllegalArgumentException if a framebuffer dimension, logical dimension, or scale is
-   *         less than or equal to zero
+   *                                  less than or equal to zero
    */
   private Resolution(int width, int height, float logicalWidth, float logicalHeight,
                      boolean automatic, boolean onlyInteger, float fixedScale,
@@ -147,16 +147,16 @@ public final class Resolution {
    * <p>A logical scale of {@code 2} gives the canvas twice the logical pixel density while
    * preserving its declared coordinate units.
    *
-   * @param width framebuffer width in pixels
-   * @param height framebuffer height in pixels
-   * @param logicalWidth minimum logical canvas width
+   * @param width         framebuffer width in pixels
+   * @param height        framebuffer height in pixels
+   * @param logicalWidth  minimum logical canvas width
    * @param logicalHeight minimum logical canvas height
-   * @param onlyInteger whether automatic selection uses integer increments
-   * @param logicalScale additional multiplier applied to the selected scale
-   * @param handler backend coordinate conversion handler
+   * @param onlyInteger   whether automatic selection uses integer increments
+   * @param logicalScale  additional multiplier applied to the selected scale
+   * @param handler       backend coordinate conversion handler
    * @return the configured resolution mapping
    * @throws IllegalArgumentException if a framebuffer or logical dimension, or
-   *         {@code logicalScale}, is less than or equal to zero
+   *                                  {@code logicalScale}, is less than or equal to zero
    */
   public static Resolution auto(int width, int height, float logicalWidth, float logicalHeight,
                                 boolean onlyInteger, float logicalScale, TransformHandler handler) {
@@ -173,7 +173,7 @@ public final class Resolution {
    * @param handler the backend coordinate conversion handler
    * @return the configured resolution mapping
    * @throws IllegalArgumentException if a framebuffer dimension or {@code scale} is less than or
-   *         equal to zero
+   *                                  equal to zero
    */
   public static Resolution fixed(int width, int height, float scale, TransformHandler handler) {
     return fixed(width, height, DEFAULT_LOGICAL_WIDTH, DEFAULT_LOGICAL_HEIGHT, scale, handler);
@@ -190,7 +190,7 @@ public final class Resolution {
    * @param handler       the backend coordinate conversion handler
    * @return the configured resolution mapping
    * @throws IllegalArgumentException if a framebuffer or logical dimension, or {@code scale}, is
-   *         less than or equal to zero
+   *                                  less than or equal to zero
    */
   public static Resolution fixed(int width, int height, float logicalWidth, float logicalHeight,
                                  float scale, TransformHandler handler) {
@@ -200,16 +200,16 @@ public final class Resolution {
   /**
    * Creates a fixed-scale mapping with an additional per-canvas logical multiplier.
    *
-   * @param width framebuffer width in pixels
-   * @param height framebuffer height in pixels
-   * @param logicalWidth logical canvas width
+   * @param width         framebuffer width in pixels
+   * @param height        framebuffer height in pixels
+   * @param logicalWidth  logical canvas width
    * @param logicalHeight logical canvas height
-   * @param scale fixed framebuffer scale
-   * @param logicalScale additional multiplier applied to the fixed scale
-   * @param handler backend coordinate conversion handler
+   * @param scale         fixed framebuffer scale
+   * @param logicalScale  additional multiplier applied to the fixed scale
+   * @param handler       backend coordinate conversion handler
    * @return the configured resolution mapping
    * @throws IllegalArgumentException if a framebuffer or logical dimension, {@code scale}, or
-   *         {@code logicalScale} is less than or equal to zero
+   *                                  {@code logicalScale} is less than or equal to zero
    */
   public static Resolution fixed(int width, int height, float logicalWidth, float logicalHeight,
                                  float scale, float logicalScale, TransformHandler handler) {
@@ -220,13 +220,13 @@ public final class Resolution {
   /**
    * Selects the largest allowed automatic scale that fits the framebuffer.
    *
-   * @param width framebuffer width in pixels
-   * @param height framebuffer height in pixels
-   * @param logicalWidth minimum logical canvas width
+   * @param width         framebuffer width in pixels
+   * @param height        framebuffer height in pixels
+   * @param logicalWidth  minimum logical canvas width
    * @param logicalHeight minimum logical canvas height
-   * @param onlyInteger whether allowed scales use integer increments instead of half increments
+   * @param onlyInteger   whether allowed scales use integer increments instead of half increments
    * @return the largest allowed fit scale, or the fractional fit when the framebuffer is smaller
-   *         than one step
+   * than one step
    */
   private static float resolveScale(int width, int height, float logicalWidth, float logicalHeight, boolean onlyInteger) {
     float required = Math.min(width / logicalWidth, height / logicalHeight);
@@ -362,7 +362,7 @@ public final class Resolution {
    * @param width  the new framebuffer width in pixels
    * @param height the new framebuffer height in pixels
    * @throws IllegalArgumentException if either framebuffer dimension is less than or equal to
-   *         zero
+   *                                  zero
    */
   public void resize(int width, int height) {
     if (width <= 0 || height <= 0) {

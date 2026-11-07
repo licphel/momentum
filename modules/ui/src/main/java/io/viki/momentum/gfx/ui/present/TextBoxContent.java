@@ -24,8 +24,6 @@
 
 package io.viki.momentum.gfx.ui.present;
 
-import io.viki.momentum.math.util.Mutil;
-
 import io.viki.momentum.gfx.text.TextFormat;
 import io.viki.momentum.gfx.text.raster.LayoutGlyph;
 import io.viki.momentum.gfx.text.raster.LayoutRun;
@@ -36,6 +34,7 @@ import io.viki.momentum.gfx.ui.element.ScrollPane;
 import io.viki.momentum.gfx.ui.element.TextBox;
 import io.viki.momentum.gfx.util.impl.Graphics;
 import io.viki.momentum.math.shape.Rectangle;
+import io.viki.momentum.math.util.Mutil;
 import org.jspecify.annotations.Nullable;
 
 /**

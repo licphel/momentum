@@ -24,16 +24,14 @@
 
 package io.viki.momentum.gfx.ui.element;
 
-import io.viki.momentum.math.util.Mutil;
-
 import io.viki.momentum.gfx.text.Literal;
 import io.viki.momentum.gfx.text.Text;
-import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.gfx.ui.UIActions;
 import io.viki.momentum.gfx.ui.look.auto.AutoSliderRenderer;
-import io.viki.momentum.input.binding.KeyAction;
-import io.viki.momentum.input.binding.KeyCode;
-import io.viki.momentum.input.binding.MouseButton;
+import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.input.Action;
 import io.viki.momentum.math.shape.Rectangle;
+import io.viki.momentum.math.util.Mutil;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -404,6 +402,24 @@ public final class Slider extends Element {
   }
 
   @Override
+  public boolean onAction(Action action) {
+    if (enabled && action.equals(UIActions.CONFIRM)) {
+      Canvas canvas = owningCanvas();
+      if (canvas != null) {
+        Rectangle area = absoluteBounds();
+        updateFromPointer(canvas.pointerPosition().x() - area.minX());
+      }
+      return true;
+    }
+    if (enabled && (action.equals(UIActions.LEFT)
+        || action.equals(UIActions.RIGHT))) {
+      updateValue(value + (action.equals(UIActions.LEFT) ? -step : step), true);
+      return true;
+    }
+    return super.onAction(action);
+  }
+
+  @Override
   public boolean onMouseMove(float x, float y) {
     if (enabled && dragging) {
       updateFromPointer(x);
@@ -412,59 +428,16 @@ public final class Slider extends Element {
   }
 
   @Override
-  public boolean onMouseButton(float x, float y, MouseButton button, KeyAction action, int modifiers) {
-    if (!enabled || button != MouseButton.LEFT) {
-      return false;
-    }
-    if (action == KeyAction.PRESS) {
-      dragging = true;
-      updateFromPointer(x);
-      return true;
-    }
-    if (action == KeyAction.RELEASE) {
-      dragging = false;
-      // The press and subsequent move events already determine the value. Do not sample the
-      // release coordinates again: a captured pointer may be released outside this element.
-      return true;
-    }
-    return false;
-  }
-
-  @Override
-  public boolean onScroll(float x, float y, double deltaX, double deltaY) {
+  public boolean handleScroll(double deltaX, double deltaY) {
     if (!enabled) {
       return false;
     }
     double delta = deltaY != 0.0 ? deltaY : deltaX;
     if (delta == 0.0) {
-      return true;
-    }
-    updateValue(value - Math.copySign(step, delta), true);
-    return true;
-  }
-
-  @Override
-  public boolean onKey(KeyCode key, KeyAction action, int modifiers) {
-    if (!enabled || (action != KeyAction.PRESS && action != KeyAction.REPEAT)) {
       return false;
     }
-    if (key == KeyCode.LEFT || key == KeyCode.DOWN) {
-      updateValue(value - step, true);
-      return true;
-    }
-    if (key == KeyCode.RIGHT || key == KeyCode.UP) {
-      updateValue(value + step, true);
-      return true;
-    }
-    if (key == KeyCode.HOME) {
-      updateValue(minimum, true);
-      return true;
-    }
-    if (key == KeyCode.END) {
-      updateValue(maximum, true);
-      return true;
-    }
-    return false;
+    updateValue(value - delta * step, true);
+    return true;
   }
 
   @Override
@@ -475,11 +448,6 @@ public final class Slider extends Element {
   @Override
   public void onPointerExit() {
     hovered = false;
-  }
-
-  @Override
-  public void onPointerCancel(MouseButton button) {
-    dragging = false;
   }
 
   @Override

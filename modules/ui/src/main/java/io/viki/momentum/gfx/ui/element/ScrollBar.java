@@ -24,14 +24,13 @@
 
 package io.viki.momentum.gfx.ui.element;
 
-import io.viki.momentum.math.util.Mutil;
-
-import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.gfx.ui.UIActions;
 import io.viki.momentum.gfx.ui.look.auto.AutoScrollBarRenderer;
-import io.viki.momentum.input.binding.KeyAction;
-import io.viki.momentum.input.binding.KeyCode;
-import io.viki.momentum.input.binding.MouseButton;
+import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.input.Action;
+import io.viki.momentum.math.Vector2;
 import io.viki.momentum.math.shape.Rectangle;
+import io.viki.momentum.math.util.Mutil;
 import org.jspecify.annotations.Nullable;
 
 import java.util.function.DoubleConsumer;
@@ -242,6 +241,30 @@ public final class ScrollBar extends Element {
   }
 
   @Override
+  public boolean onAction(Action action) {
+    if (action.equals(UIActions.CONFIRM)) {
+      Canvas canvas = owningCanvas();
+      if (canvas != null) {
+        Rectangle area = absoluteBounds();
+        Vector2 pointer = canvas.pointerPosition();
+        float coordinate = orientation == Orientation.HORIZONTAL
+            ? pointer.x() - area.minX() : pointer.y() - area.minY();
+        updateFromPointer(coordinate - thumbLength() * 0.5F);
+      }
+      return true;
+    }
+    boolean negative = (orientation == Orientation.VERTICAL && action.equals(UIActions.UP))
+        || (orientation == Orientation.HORIZONTAL && action.equals(UIActions.LEFT));
+    boolean positive = (orientation == Orientation.VERTICAL && action.equals(UIActions.DOWN))
+        || (orientation == Orientation.HORIZONTAL && action.equals(UIActions.RIGHT));
+    if (!negative && !positive) {
+      return super.onAction(action);
+    }
+    updateValue(value + (negative ? -step : step), true);
+    return true;
+  }
+
+  @Override
   public boolean onMouseMove(float x, float y) {
     if (dragging) {
       updateFromPointer(axis(x, y) - dragOffset);
@@ -250,72 +273,13 @@ public final class ScrollBar extends Element {
   }
 
   @Override
-  public boolean onMouseButton(float x, float y, MouseButton button, KeyAction action, int modifiers) {
-    if (button != MouseButton.LEFT || action == KeyAction.REPEAT) {
-      return false;
-    }
-    float pointer = axis(x, y);
-    Rectangle localThumb = localThumb();
-    float thumbStart = orientation == Orientation.HORIZONTAL
-        ? localThumb.minX() : localThumb.minY();
-    float thumbEnd = orientation == Orientation.HORIZONTAL
-        ? localThumb.maxX() : localThumb.maxY();
-    if (action == KeyAction.PRESS) {
-      dragging = true;
-      if (pointer >= thumbStart && pointer <= thumbEnd) {
-        dragOffset = pointer - thumbStart;
-      } else {
-        dragOffset = thumbLength() * 0.5F;
-        updateFromPointer(pointer - dragOffset);
-      }
-    } else {
-      dragging = false;
-    }
-    return true;
-  }
-
-  @Override
-  public boolean onScroll(float x, float y, double deltaX, double deltaY) {
+  public boolean handleScroll(double deltaX, double deltaY) {
     double delta = orientation == Orientation.VERTICAL ? deltaY : deltaX;
     if (delta == 0.0) {
-      delta = orientation == Orientation.VERTICAL ? deltaX : deltaY;
-    }
-    if (delta != 0.0) {
-      updateValue(value - Math.copySign(step, delta), true);
-    }
-    return true;
-  }
-
-  @Override
-  public boolean onKey(KeyCode key, KeyAction action, int modifiers) {
-    if (action == KeyAction.RELEASE) {
       return false;
     }
-    if (key == KeyCode.PAGE_UP) {
-      updateValue(value - pageSize, true);
-      return true;
-    }
-    if (key == KeyCode.PAGE_DOWN) {
-      updateValue(value + pageSize, true);
-      return true;
-    }
-    if (key == KeyCode.HOME) {
-      updateValue(minimum, true);
-      return true;
-    }
-    if (key == KeyCode.END) {
-      updateValue(maximum, true);
-      return true;
-    }
-    boolean decrease = key == KeyCode.LEFT && orientation == Orientation.HORIZONTAL
-        || key == KeyCode.UP && orientation == Orientation.VERTICAL;
-    boolean increase = key == KeyCode.RIGHT && orientation == Orientation.HORIZONTAL
-        || key == KeyCode.DOWN && orientation == Orientation.VERTICAL;
-    if (decrease || increase) {
-      updateValue(value + (increase ? step : -step), true);
-      return true;
-    }
-    return false;
+    updateValue(value - delta * step, true);
+    return true;
   }
 
   @Override
@@ -326,11 +290,6 @@ public final class ScrollBar extends Element {
   @Override
   public void onPointerExit() {
     hovered = false;
-  }
-
-  @Override
-  public void onPointerCancel(MouseButton button) {
-    dragging = false;
   }
 
   @Override

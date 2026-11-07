@@ -14,8 +14,17 @@ import java.util.Map;
  */
 @InternalApi
 final class InputMappingCodec implements Codec<HeadlessInputMapping> {
-  private static final int WHEEL = 16;
-  private static final int VALUE = 32;
+  private static final int DOWN = 1;
+  private static final int TRANSITIONED = 1 << 1;
+  private static final int REPEATED = 1 << 2;
+  private static final int RELEASED = 1 << 3;
+  private static final int PERSISTENT = 1 << 4;
+  private static final int VALUE = 1 << 5;
+  private static final int X = 1 << 6;
+  private static final int Y = 1 << 7;
+  private static final int DX = 1 << 8;
+  private static final int DY = 1 << 9;
+
   private final Action[] actions;
   private final Map<Action, Integer> indices = new HashMap<>();
 
@@ -39,31 +48,27 @@ final class InputMappingCodec implements Codec<HeadlessInputMapping> {
    *
    * @param input input state to encode
    * @return packed state flags
-   * @throws IllegalArgumentException if {@code input} is not a key or wheel state
    */
   private static int flags(Input input) {
-    if (input instanceof Key k) {
-      return (k.isDown() ? 1 : 0) | (k.transitioned() ? 2 : 0)
-          | (k.repeated() ? 4 : 0) | (k.released() ? 8 : 0) | (k.value() != 0 ? VALUE : 0);
-    }
-    if (input instanceof Wheel w) {
-      return WHEEL | (w.persistent() ? 1 : 0)
-          | (w.x() != 0 ? 2 : 0) | (w.y() != 0 ? 4 : 0)
-          | (w.deltaX() != 0 ? 8 : 0) | (w.deltaY() != 0 ? VALUE : 0);
-    }
-    throw new IllegalArgumentException("Unsupported input: " + input);
+    return (input.isDown() ? DOWN : 0) | (input.transitioned() ? TRANSITIONED : 0)
+        | (input.repeated() ? REPEATED : 0) | (input.released() ? RELEASED : 0)
+        | (input.persistent() ? PERSISTENT : 0) | (input.value() != 0 ? VALUE : 0)
+        | (input.x() != 0 ? X : 0) | (input.y() != 0 ? Y : 0)
+        | (input.deltaX() != 0 ? DX : 0) | (input.deltaY() != 0 ? DY : 0);
   }
 
   /**
-   * Reconstructs an immutable key state from packed flags.
+   * Reconstructs an immutable unified state from packed flags.
    *
-   * @param f packed key flags
+   * @param f     packed key flags
    * @param value normalized key value
-   * @return decoded key state
+   * @return decoded input state
    */
-  private static HeadlessInputMapping.KeyState key(int f, float value) {
-    return new HeadlessInputMapping.KeyState(value, (f & 1) != 0, (f & 2) != 0,
-        (f & 4) != 0, (f & 8) != 0);
+  private static Input state(int f, float value, double x, double y,
+                             double deltaX, double deltaY) {
+    return new HeadlessInputMapping.Snapshot(value,
+        (f & DOWN) != 0, (f & TRANSITIONED) != 0, (f & REPEATED) != 0, (f & RELEASED) != 0,
+        x, y, deltaX, deltaY, (f & PERSISTENT) != 0);
   }
 
   @Override
@@ -71,15 +76,13 @@ final class InputMappingCodec implements Codec<HeadlessInputMapping> {
     CompoundNBT tag = new CompoundNBT();
     mapping.inputs.forEach((action, input) -> {
       CompoundNBT entry = new CompoundNBT();
-      entry.putByte("flags", (byte) flags(input));
-      if (input instanceof Key k) {
-        entry.putFloat("value", k.value());
-      } else if (input instanceof Wheel w) {
-        entry.putDouble("x", w.x());
-        entry.putDouble("y", w.y());
-        entry.putDouble("dx", w.deltaX());
-        entry.putDouble("dy", w.deltaY());
-      }
+      entry.putInt("flags", flags(input));
+      entry.putFloat("value", input.value());
+      entry.putDouble("x", input.x());
+      entry.putDouble("y", input.y());
+      entry.putDouble("dx", input.deltaX());
+      entry.putDouble("dy", input.deltaY());
+      entry.putBoolean("persistent", input.persistent());
       tag.putCompound(action.name(), entry);
     });
     return tag;
@@ -93,10 +96,9 @@ final class InputMappingCodec implements Codec<HeadlessInputMapping> {
     HeadlessInputMapping result = new HeadlessInputMapping();
     for (Action action : actions) {
       tag.getCompound(action.name()).ifPresent(e -> {
-        int f = e.getByte("flags", (byte) 0) & 255;
-        result.set(action, (f & WHEEL) == 0 ? key(f, e.getFloat("value", 0F))
-            : new HeadlessInputMapping.WheelState(e.getDouble("x", 0D), e.getDouble("y", 0D),
-            e.getDouble("dx", 0D), e.getDouble("dy", 0D), (f & 1) != 0));
+        int f = e.getInt("flags", 0);
+        result.set(action, state(f, e.getFloat("value", 0F), e.getDouble("x", 0D),
+            e.getDouble("y", 0D), e.getDouble("dx", 0D), e.getDouble("dy", 0D)));
       });
     }
     return result;
@@ -112,23 +114,24 @@ final class InputMappingCodec implements Codec<HeadlessInputMapping> {
       }
       buffer.writeVarInt(index);
       int f = flags(input);
-      buffer.write((byte) f);
-      if (input instanceof Key k) {
+      buffer.writeVarInt(f);
+      {
         if ((f & VALUE) != 0) {
-          buffer.write((byte) Math.round(Math.max(-1, Math.min(1, k.value())) * 127));
+          buffer.write((byte) Math.round(Math.max(-1, Math.min(1, input.value())) * 127));
         }
-      } else if (input instanceof Wheel w) {
-        if ((f & 2) != 0) {
-          buffer.writeDoubleAsFloat16(w.x());
+      }
+      {
+        if (input.x() != 0) {
+          buffer.writeDoubleAsFloat16(input.x());
         }
-        if ((f & 4) != 0) {
-          buffer.writeDoubleAsFloat16(w.y());
+        if (input.y() != 0) {
+          buffer.writeDoubleAsFloat16(input.y());
         }
-        if ((f & 8) != 0) {
-          buffer.writeDoubleAsFloat16(w.deltaX());
+        if (input.deltaX() != 0) {
+          buffer.writeDoubleAsFloat16(input.deltaX());
         }
-        if ((f & VALUE) != 0) {
-          buffer.writeDoubleAsFloat16(w.deltaY());
+        if (input.deltaY() != 0) {
+          buffer.writeDoubleAsFloat16(input.deltaY());
         }
       }
     });
@@ -146,13 +149,13 @@ final class InputMappingCodec implements Codec<HeadlessInputMapping> {
       if (index < 0 || index >= actions.length || result.inputs.containsKey(actions[index])) {
         throw new IllegalArgumentException("Invalid or duplicate input index: " + index);
       }
-      int f = buffer.read() & 255;
-      Input input = (f & WHEEL) == 0 ? key(f, (f & VALUE) == 0 ? 0 : buffer.read() / 127F)
-          : new HeadlessInputMapping.WheelState(
-          (f & 2) == 0 ? 0 : buffer.readDoubleFromFloat16(),
-          (f & 4) == 0 ? 0 : buffer.readDoubleFromFloat16(),
-          (f & 8) == 0 ? 0 : buffer.readDoubleFromFloat16(),
-          (f & VALUE) == 0 ? 0 : buffer.readDoubleFromFloat16(), (f & 1) != 0);
+      int f = buffer.readVarInt();
+      float value = (f & VALUE) == 0 ? 0 : buffer.read() / 127F;
+      double x = (f & X) == 0 ? 0 : buffer.readDoubleFromFloat16();
+      double y = (f & Y) == 0 ? 0 : buffer.readDoubleFromFloat16();
+      double dx = (f & DX) == 0 ? 0 : buffer.readDoubleFromFloat16();
+      double dy = (f & DY) == 0 ? 0 : buffer.readDoubleFromFloat16();
+      Input input = state(f, value, x, y, dx, dy);
       result.set(actions[index], input);
     }
     return result;

@@ -24,9 +24,7 @@
 
 package io.viki.momentum.gfx.ui;
 
-import io.viki.momentum.input.binding.InputModifiers;
-import io.viki.momentum.input.binding.KeyAction;
-import io.viki.momentum.input.binding.KeyCode;
+import io.viki.momentum.input.Action;
 import io.viki.momentum.util.InternalApi;
 import org.jspecify.annotations.Nullable;
 
@@ -445,85 +443,58 @@ public final class HeadlessTextEditor {
   }
 
   /**
-   * Handles navigation, editing, undo, and redo key actions.
+   * Applies the logical editing action used by the UI layer.
    *
-   * <p>Clipboard shortcuts remain the responsibility of the host control because clipboard
-   * ownership belongs to the surrounding UI context.
-   *
-   * @param key       the key that changed
-   * @param action    the key action
-   * @param modifiers the active modifier mask
-   * @return whether the key was handled
+   * @param action action to apply
+   * @return {@code true} when the action was recognized or changed the editor state
    */
-  public boolean onKey(KeyCode key, KeyAction action, int modifiers) {
-    if (action == KeyAction.RELEASE) {
-      return false;
+  public boolean onAction(Action action) {
+    if (action.equals(UIActions.LEFT)) {
+      moveCursor(hasSelection() ? selectionStart() : previousIndex(cursor), false);
+      return true;
     }
-    boolean selecting = (modifiers & InputModifiers.SHIFT) != 0;
-    boolean command = (modifiers & (InputModifiers.CONTROL | InputModifiers.SUPER)) != 0;
-    if (command && key == KeyCode.A) {
+    if (action.equals(UIActions.RIGHT)) {
+      moveCursor(hasSelection() ? selectionEnd() : nextIndex(cursor), false);
+      return true;
+    }
+    if (action.equals(UIActions.UP)) {
+      moveVertical(-1, false);
+      return true;
+    }
+    if (action.equals(UIActions.DOWN)) {
+      moveVertical(1, false);
+      return true;
+    }
+    if (action.equals(UIActions.BACKSPACE)) {
+      return deleteBackward();
+    }
+    if (action.equals(UIActions.DELETE)) {
+      return deleteForward();
+    }
+    if (action.equals(UIActions.HOME)) {
+      moveCursor(lineStart(cursor), false);
+      return true;
+    }
+    if (action.equals(UIActions.END)) {
+      moveCursor(lineEnd(cursor), false);
+      return true;
+    }
+    if (action.equals(UIActions.SELECT_ALL)) {
       selectAll();
       return true;
     }
-    if (command && key == KeyCode.Z) {
-      if (selecting) {
-        redo();
-      } else {
-        undo();
-      }
-      return true;
+    if (action.equals(UIActions.UNDO)) {
+      return undo();
     }
-    if (command && key == KeyCode.Y) {
-      redo();
-      return true;
+    if (action.equals(UIActions.REDO)) {
+      return redo();
     }
-    if (key == KeyCode.LEFT) {
-      int target = hasSelection() && !selecting ? selectionStart() : previousIndex(cursor);
-      moveCursor(target, selecting);
-      return true;
-    }
-    if (key == KeyCode.RIGHT) {
-      int target = hasSelection() && !selecting ? selectionEnd() : nextIndex(cursor);
-      moveCursor(target, selecting);
-      return true;
-    }
-    if (key == KeyCode.UP) {
-      moveVertical(-1, selecting);
-      return true;
-    }
-    if (key == KeyCode.DOWN) {
-      moveVertical(1, selecting);
-      return true;
-    }
-    if (key == KeyCode.HOME) {
-      moveCursor(lineStart(cursor), selecting);
-      return true;
-    }
-    if (key == KeyCode.END) {
-      moveCursor(lineEnd(cursor), selecting);
-      return true;
-    }
-    if (key == KeyCode.ENTER || key == KeyCode.KP_ENTER) {
+    if (action.equals(UIActions.SUBMIT) || action.equals(UIActions.CONFIRM)) {
       if (editable && multiline) {
         return insertText("\n");
       }
       if (onSubmit != null) {
         onSubmit.accept(text);
-      }
-      return true;
-    }
-    if (!editable) {
-      return false;
-    }
-    if (key == KeyCode.BACKSPACE) {
-      if (!deleteSelection() && cursor > 0) {
-        replaceRange(previousIndex(cursor), cursor, "");
-      }
-      return true;
-    }
-    if (key == KeyCode.DELETE) {
-      if (!deleteSelection() && cursor < text.length()) {
-        replaceRange(cursor, nextIndex(cursor), "");
       }
       return true;
     }
@@ -561,7 +532,37 @@ public final class HeadlessTextEditor {
   }
 
   /**
-   * Deletes the current selection.
+   * Deletes the selection or the previous code point.
+   *
+   * @return whether editing accepted the delete operation
+   */
+  public boolean deleteBackward() {
+    if (!editable) {
+      return false;
+    }
+    if (!deleteSelection() && cursor > 0) {
+      replaceRange(previousIndex(cursor), cursor, "");
+    }
+    return true;
+  }
+
+  /**
+   * Deletes the selection or the next code point.
+   *
+   * @return whether editing accepted the delete operation
+   */
+  public boolean deleteForward() {
+    if (!editable) {
+      return false;
+    }
+    if (!deleteSelection() && cursor < text.length()) {
+      replaceRange(cursor, nextIndex(cursor), "");
+    }
+    return true;
+  }
+
+  /**
+   * Deletes the current selection when one exists.
    *
    * @return whether a selection was deleted
    */
@@ -581,6 +582,12 @@ public final class HeadlessTextEditor {
     preferredColumn = -1;
   }
 
+  /**
+   * Moves the caret between lines while retaining the preferred visual column.
+   *
+   * @param direction negative for the previous line, positive for the next line
+   * @param selecting whether the selection anchor should remain unchanged
+   */
   private void moveVertical(int direction, boolean selecting) {
     int currentStart = lineStart(cursor);
     if (preferredColumn < 0) {
@@ -619,6 +626,13 @@ public final class HeadlessTextEditor {
     selectionAnchor = Math.min(selectionAnchor, editableEnd());
   }
 
+  /**
+   * Replaces a validated range and records the edit for undo.
+   *
+   * @param start start UTF-16 offset, inclusive
+   * @param end end UTF-16 offset, exclusive
+   * @param replacement replacement text
+   */
   private void replaceRange(int start, int end, String replacement) {
     recordEdit();
     text = text.substring(0, start) + replacement + text.substring(end);
@@ -636,6 +650,7 @@ public final class HeadlessTextEditor {
     return cursor != selectionAnchor;
   }
 
+  /** Records the current state before a user-visible edit when history is enabled. */
   private void recordEdit() {
     if (restoringHistory || historyLimit == 0) {
       return;
@@ -649,6 +664,11 @@ public final class HeadlessTextEditor {
     return new HistoryState(text, cursor, selectionAnchor);
   }
 
+  /**
+   * Restores a history state without creating a nested history entry.
+   *
+   * @param state state to restore
+   */
   private void restore(HistoryState state) {
     restoringHistory = true;
     try {
@@ -662,6 +682,11 @@ public final class HeadlessTextEditor {
     }
   }
 
+  /**
+   * Removes the oldest states until a history deque fits the configured limit.
+   *
+   * @param history history deque to trim
+   */
   private void trimHistory(Deque<HistoryState> history) {
     while (history.size() > historyLimit) {
       history.removeFirst();
@@ -674,6 +699,12 @@ public final class HeadlessTextEditor {
     }
   }
 
+  /**
+   * Validates a UTF-16 caret boundary within the editable text.
+   *
+   * @param value candidate UTF-16 offset
+   * @throws IndexOutOfBoundsException if the offset is outside the text or splits a code point
+   */
   private void validateIndex(int value) {
     if (value < 0 || value > editableEnd()
         || value > 0 && value < text.length() && Character.isLowSurrogate(text.charAt(value))) {

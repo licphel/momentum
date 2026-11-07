@@ -46,6 +46,7 @@ public final class JoystickState {
   private float[] axes = new float[0];
   private boolean[] buttons = new boolean[0];
   private boolean[] pressed = new boolean[0];
+  private boolean[] repeated = new boolean[0];
   private boolean[] released = new boolean[0];
   private int[] hats = new int[0];
 
@@ -135,6 +136,7 @@ public final class JoystickState {
     if (buttons.length != buttonCount) {
       buttons = new boolean[buttonCount];
       pressed = new boolean[buttonCount];
+      repeated = new boolean[buttonCount];
       released = new boolean[buttonCount];
     }
     if (hats.length != hatCount) {
@@ -199,6 +201,16 @@ public final class JoystickState {
   }
 
   /**
+   * Tests whether a raw button was repeated during the current frame.
+   *
+   * @param index button index
+   * @return whether the button is repeated
+   */
+  public boolean isRepeated(int index) {
+    return index >= 0 && index < repeated.length && repeated[index];
+  }
+
+  /**
    * Tests whether a raw button was released during the current frame.
    *
    * @param index button index
@@ -211,20 +223,21 @@ public final class JoystickState {
   /**
    * Updates a raw button state.
    *
-   * @param index button index
-   * @param held  whether the button is held
+   * @param index  button index
+   * @param action the action
    */
-  public void setButton(int index, boolean held) {
-    if (buttons[index] == held) {
-      return;
-    }
-    if (held && !buttons[index]) {
+  public void setButton(int index, KeyAction action) {
+    boolean down = buttons[index];
+    if (action == KeyAction.PRESS && !down) {
       pressed[index] = true;
     }
-    if (!held && buttons[index]) {
+    if (action == KeyAction.REPEAT && down) {
+      repeated[index] = true;
+    }
+    if (action == KeyAction.RELEASE && down) {
       released[index] = true;
     }
-    buttons[index] = held;
+    buttons[index] = action != KeyAction.RELEASE;
     changed.run();
   }
 
@@ -251,6 +264,8 @@ public final class JoystickState {
     connected = false;
     Arrays.fill(axes, 0);
     Arrays.fill(buttons, false);
+    Arrays.fill(pressed, false);
+    Arrays.fill(repeated, false);
     Arrays.fill(hats, 0);
     if (wasConnected) {
       changed.run();
@@ -260,6 +275,7 @@ public final class JoystickState {
   /** Clears transient press and release state for the next frame. */
   public void clearFrameState() {
     Arrays.fill(pressed, false);
+    Arrays.fill(repeated, false);
     Arrays.fill(released, false);
   }
 }

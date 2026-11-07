@@ -1,9 +1,9 @@
 package io.viki.momentum.gfx.ui.look.custom;
 
 import io.viki.momentum.gfx.texture.Drawable2D;
-import io.viki.momentum.gfx.ui.present.ElementRenderer;
 import io.viki.momentum.gfx.ui.element.Element;
 import io.viki.momentum.gfx.ui.element.TextView;
+import io.viki.momentum.gfx.ui.present.ElementRenderer;
 import io.viki.momentum.gfx.util.impl.Graphics;
 import io.viki.momentum.math.shape.Rectangle;
 

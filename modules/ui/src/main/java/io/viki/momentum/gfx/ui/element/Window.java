@@ -25,10 +25,11 @@
 package io.viki.momentum.gfx.ui.element;
 
 import io.viki.momentum.gfx.text.Text;
-import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.gfx.ui.UIActions;
 import io.viki.momentum.gfx.ui.look.auto.AutoWindowRenderer;
-import io.viki.momentum.input.binding.KeyAction;
-import io.viki.momentum.input.binding.MouseButton;
+import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.input.Action;
+import io.viki.momentum.math.Vector2;
 import io.viki.momentum.math.shape.Rectangle;
 import org.jspecify.annotations.Nullable;
 
@@ -395,12 +396,29 @@ public final class Window extends Element {
   }
 
   @Override
-  public boolean onMouseMove(float x, float y) {
-    if (dragging) {
-      Rectangle current = bounds();
-      setBounds(Rectangle.of(current.minX() + x - dragOffsetX,
-          current.minY() + y - dragOffsetY, current.width(), current.height()));
+  public boolean onAction(Action action) {
+    if (!action.equals(UIActions.CONFIRM)) {
+      return super.onAction(action);
     }
+    Canvas canvas = owningCanvas();
+    if (canvas == null) {
+      return true;
+    }
+    Vector2 pointer = canvas.pointerPosition();
+    canvas.bringWindowToFrontAt(pointer.x(), pointer.y());
+    Rectangle area = absoluteBounds();
+    float x = pointer.x() - area.minX();
+    float y = pointer.y() - area.minY();
+    if (closable && inCloseButton(x, y)) {
+      close();
+    } else if (minimizable && inMinimizeButton(x, y)) {
+      setMinimized(!minimized);
+    }
+    return true;
+  }
+
+  @Override
+  public boolean onMouseMove(float x, float y) {
     closeHovered = closable && inCloseButton(x, y);
     minimizeHovered = minimizable && inMinimizeButton(x, y);
     // A window is an opaque input surface. Empty content must not expose siblings below it.
@@ -408,69 +426,9 @@ public final class Window extends Element {
   }
 
   @Override
-  public boolean onMouseButton(float x, float y, MouseButton button, KeyAction action, int modifiers) {
-    if (action == KeyAction.PRESS) {
-      Canvas canvas = owningCanvas();
-      if (canvas != null) {
-        canvas.bringWindowToFrontAt(absoluteBounds().minX() + x, absoluteBounds().minY() + y);
-      }
-    }
-    if (button != MouseButton.LEFT) {
-      return true;
-    }
-    if (action == KeyAction.PRESS && closable && inCloseButton(x, y)) {
-      closePressed = true;
-      return true;
-    }
-    if (action == KeyAction.PRESS && minimizable && inMinimizeButton(x, y)) {
-      minimizePressed = true;
-      return true;
-    }
-    if (action == KeyAction.RELEASE && closePressed) {
-      closePressed = false;
-      if (inCloseButton(x, y)) {
-        close();
-      }
-      return true;
-    }
-    if (action == KeyAction.RELEASE && minimizePressed) {
-      minimizePressed = false;
-      if (inMinimizeButton(x, y)) {
-        setMinimized(!minimized);
-      }
-      return true;
-    }
-    if (action == KeyAction.RELEASE && dragging) {
-      dragging = false;
-      return true;
-    }
-    if (action == KeyAction.PRESS) {
-      if (movable) {
-        dragging = true;
-        dragOffsetX = x;
-        dragOffsetY = y;
-      }
-    }
-    // Consume clicks in the client area even when this window is not movable.
-    return true;
-  }
-
-  @Override
-  public boolean onScroll(float x, float y, double deltaX, double deltaY) {
-    return true;
-  }
-
-  @Override
   public void onPointerExit() {
     closeHovered = false;
     minimizeHovered = false;
-  }
-
-  @Override
-  public void onPointerCancel(MouseButton button) {
-    dragging = false;
-    closePressed = false;
-    minimizePressed = false;
   }
 
   private float effectiveTitleHeight() {

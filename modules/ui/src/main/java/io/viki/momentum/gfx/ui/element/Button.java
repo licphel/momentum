@@ -24,13 +24,12 @@
 
 package io.viki.momentum.gfx.ui.element;
 
-import io.viki.momentum.input.Key;
-
 import io.viki.momentum.gfx.text.Literal;
 import io.viki.momentum.gfx.text.Text;
-import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.gfx.ui.UIActions;
 import io.viki.momentum.gfx.ui.look.auto.AutoButtonRenderer;
-import io.viki.momentum.input.binding.*;
+import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.input.Action;
 import io.viki.momentum.math.shape.Rectangle;
 import org.jspecify.annotations.Nullable;
 
@@ -46,11 +45,6 @@ public final class Button extends Element {
   private boolean enabled = true;
   private boolean hovered;
   private boolean focused;
-  private boolean pointerPressed;
-  private boolean keyboardPressed;
-  private @Nullable MouseButton pointerKey;
-  private @Nullable KeyCode keyboardKey;
-  private @Nullable Key activationBinding;
   private @Nullable Runnable onClick;
 
   /**
@@ -71,24 +65,6 @@ public final class Button extends Element {
   public Button(Rectangle bounds, Text label) {
     this(bounds);
     this.label = label;
-  }
-
-  /**
-   * Creates the conventional mouse, Enter, and Space activation binding for one input snapshot.
-   *
-   * @param snapshot the input snapshot used to build transition matches
-   * @return a binding that recognizes the standard button activation keys
-   */
-  public static Key makeConventionalActivationBinding(io.viki.momentum.input.binding.InputBindings snapshot) {
-    return snapshot.bind(new io.viki.momentum.input.Action("button.activate"),
-        BindingDefinition.of("button.activate.mouse", "<Mouse>/leftButton"),
-        BindingDefinition.of("button.activate.enter", "<Keyboard>/enter"),
-        BindingDefinition.of("button.activate.keypad", "<Keyboard>/KP_ENTER"),
-        BindingDefinition.of("button.activate.space", "<Keyboard>/space"));
-  }
-
-  private static boolean isDefaultKeyboardActivation(KeyCode key) {
-    return key == KeyCode.ENTER || key == KeyCode.KP_ENTER || key == KeyCode.SPACE;
   }
 
   /**
@@ -155,10 +131,6 @@ public final class Button extends Element {
     enabled = value;
     if (!value) {
       hovered = false;
-      pointerPressed = false;
-      keyboardPressed = false;
-      pointerKey = null;
-      keyboardKey = null;
     }
     refreshState();
   }
@@ -172,75 +144,18 @@ public final class Button extends Element {
     onClick = value;
   }
 
-  /**
-   * Installs or removes a custom activation binding.
-   *
-   * @param value the binding, or {@code null} to use default activation behavior
-   */
-  public void setActivationBinding(@Nullable Key value) {
-    activationBinding = value;
+  @Override
+  public boolean onAction(Action action) {
+    if (action.equals(UIActions.CONFIRM) && enabled) {
+      runClick(true);
+      return true;
+    }
+    return super.onAction(action);
   }
 
   @Override
   public boolean onMouseMove(float x, float y) {
     return enabled;
-  }
-
-  @Override
-  public boolean onMouseButton(float x, float y, MouseButton button, KeyAction action, int modifiers) {
-    if (!enabled || action == KeyAction.REPEAT) {
-      return false;
-    }
-    if (action == KeyAction.PRESS) {
-      Key binding = activationBinding();
-      if (binding == null
-          ? button != MouseButton.LEFT
-          : !binding.transitioned()) {
-        return false;
-      }
-      pointerPressed = true;
-      pointerKey = button;
-      refreshState();
-      return true;
-    }
-    if (!pointerPressed || pointerKey != button) {
-      return false;
-    }
-    pointerPressed = false;
-    pointerKey = null;
-    boolean clicked = containsLocal(x, y);
-    refreshState();
-    runClick(clicked);
-    return true;
-  }
-
-  @Override
-  public boolean onKey(KeyCode key, KeyAction action, int modifiers) {
-    if (!enabled) {
-      return false;
-    }
-    if (action == KeyAction.PRESS) {
-      Key binding = activationBinding();
-      if (binding == null
-          ? !isDefaultKeyboardActivation(key)
-          : !binding.transitioned()) {
-        return false;
-      }
-      keyboardPressed = true;
-      keyboardKey = key;
-      refreshState();
-      return true;
-    }
-    if (!keyboardPressed || keyboardKey != key) {
-      return false;
-    }
-    if (action == KeyAction.RELEASE) {
-      keyboardPressed = false;
-      keyboardKey = null;
-      refreshState();
-      runClick(true);
-    }
-    return true;
   }
 
   @Override
@@ -256,24 +171,6 @@ public final class Button extends Element {
   }
 
   @Override
-  public void onPointerCancel(MouseButton button) {
-    if (pointerKey == button) {
-      pointerPressed = false;
-      pointerKey = null;
-      refreshState();
-    }
-  }
-
-  @Override
-  public void onKeyCancel(KeyCode key) {
-    if (keyboardKey == key) {
-      keyboardPressed = false;
-      keyboardKey = null;
-      refreshState();
-    }
-  }
-
-  @Override
   public boolean acceptsFocus() {
     return enabled;
   }
@@ -284,21 +181,13 @@ public final class Button extends Element {
   }
 
   private void refreshState() {
-    if (pointerPressed || keyboardPressed) {
-      state = State.PRESSED;
-    } else {
-      state = hovered ? State.HOVERED : State.IDLE;
-    }
+    state = hovered ? State.HOVERED : State.IDLE;
   }
 
   private void runClick(boolean clicked) {
     if (clicked && onClick != null) {
       onClick.run();
     }
-  }
-
-  private @Nullable Key activationBinding() {
-    return activationBinding;
   }
 
   /**

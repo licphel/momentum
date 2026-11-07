@@ -47,17 +47,15 @@ public interface InputMapping {
    * Returns the current state for a logical action.
    *
    * @param action action to query
-   * @param <T> expected input subtype
    * @return current input state for the action
    */
-  <T extends Input> T of(Action action);
+  Input of(Action action);
 
   /**
    * Captures independent states for the requested actions.
    *
    * @param actions actions to capture
-   * @return headless snapshot containing the requested states
-   * @throws IllegalArgumentException if a requested state cannot be copied
+   * @return an opaque headless snapshot containing only the requested states
    */
   default HeadlessInputMapping capture(Action... actions) {
     HeadlessInputMapping result = new HeadlessInputMapping();
