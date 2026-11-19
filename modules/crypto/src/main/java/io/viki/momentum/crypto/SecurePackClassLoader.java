@@ -32,8 +32,19 @@ import java.nio.file.Path;
 import java.util.stream.Stream;
 
 /**
- * Loads classes from a {@link SecurePack} when the parent cannot find them and resolves packed
- * resources before delegating to the parent. Instances are not thread-safe with {@link #close()}.
+ * A parent-delegating class loader backed by an authenticated {@link SecurePack}.
+ *
+ * <p>Class lookup remains parent-first: classes already visible to the parent are reused, while
+ * missing classes are read from package entries named by their binary class name. Resource lookup
+ * checks the protected pack first and then falls back to the parent. Directory enumeration is
+ * limited to resources in the pack because a parent class loader cannot provide a portable walk
+ * operation.
+ *
+ * <p>The loader and its pack are not safe to use concurrently with {@link #close()}; close it
+ * only after all classes, resources, and enumeration streams have been consumed.
+ *
+ * @see ResourceWalkableClassLoader
+ * @see SecurePack
  */
 public final class SecurePackClassLoader extends ClassLoader implements AutoCloseable, ResourceWalkableClassLoader {
   private final SecurePack pack;

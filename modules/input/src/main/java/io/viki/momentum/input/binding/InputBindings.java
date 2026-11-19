@@ -9,8 +9,23 @@ import io.viki.momentum.input.InputMapping;
 import java.util.*;
 
 /**
- * Owns client bindings and their logical state.
- * All access belongs to the input thread.
+ * Mutable client-side profile that turns physical controls into logical action state.
+ *
+ * <p>An {@link Action} is associated with one or more {@link BindingDefinition binding
+ * definitions}. Controls inside one definition form a chord, while definitions for the same
+ * action are alternatives. Digital bindings expose held, pressed, released, and repeat state;
+ * axis bindings expose their current position and frame delta. Call {@link #update(InputSnapshot,
+ * double)} once per frame before consuming action state, then call {@link #clearFrameState()} when
+ * transient edges should expire.
+ *
+ * <p>{@link #CODEC} persists the action definitions and thresholds, not live device state.
+ * Interactive replacement is represented by {@link RebindInfo}, allowing callers to apply or
+ * discard a captured chord without changing the active profile automatically. All access belongs
+ * to the owning input thread.
+ *
+ * @see InputSnapshot
+ * @see BindingDefinition
+ * @see RebindInfo
  */
 public final class InputBindings implements InputMapping {
   private static final Codec<BindingDefinition> DEFINITION_CODEC = Codec.<BindingDefinition>record()
@@ -19,10 +34,9 @@ public final class InputBindings implements InputMapping {
       .optionalField("pressPoint", Codec.FLOAT, BindingDefinition::pressPoint, 0.5F)
       .optionalField("releasePoint", Codec.FLOAT, BindingDefinition::releasePoint, 0.4F)
       .optionalField("modifiers", Codec.INT, BindingDefinition::modifiers, InputModifiers.ANY)
-      .create(v -> new BindingDefinition(v.get("id"), v.get("controls"), v.get("pressPoint"),
-          v.get("releasePoint"), v.get("modifiers")));
-  private static final Codec<Map<String, List<BindingDefinition>>> DEFINITIONS =
-      DEFINITION_CODEC.listOf().mapOf();
+      .create(v -> new BindingDefinition(v.get("id"), v.get("controls"), v.get("pressPoint"), v.get("releasePoint"), v.get("modifiers")));
+  private static final Codec<Map<String, List<BindingDefinition>>> DEFINITIONS = DEFINITION_CODEC.listOf().mapOf();
+
   /** Codec for persistent binding definitions and their action associations. */
   public static final Codec<InputBindings> CODEC = Codec.object(value -> {
     var tag = new CompoundNBT();
@@ -77,6 +91,13 @@ public final class InputBindings implements InputMapping {
     return result.toArray(Source[]::new);
   }
 
+  /**
+   * Returns the live input state for a registered action.
+   *
+   * @param action logical action to query
+   * @return live state updated by {@link #update(InputSnapshot, double)}
+   * @throws IllegalArgumentException if the action has not been registered
+   */
   @Override
   public Input of(Action action) {
     Bound bound = bindings.get(action);

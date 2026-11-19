@@ -39,6 +39,7 @@ import io.viki.momentum.math.shape.Rectangle;
 import org.jspecify.annotations.Nullable;
 
 import java.util.function.Consumer;
+import java.util.function.BiFunction;
 
 /**
  * Provides an editable or read-only text control backed by {@link HeadlessTextEditor}.
@@ -57,6 +58,8 @@ public class TextBox extends Element {
   private boolean focused;
   private boolean draggingSelection;
   private String placeholder = "";
+  private float horizontalScroll;
+  private BiFunction<String, TextFormat, Text> textFormatter = (value, format) -> Literal.of(value).with(format);
   private @Nullable Consumer<String> onChanged;
   private @Nullable Consumer<String> onSubmit;
 
@@ -128,7 +131,7 @@ public class TextBox extends Element {
         && Float.compare(cached.width(), layoutWidth) == 0) {
       return cached;
     }
-    Text component = new TextBuilder().append(Literal.of(value).with(format))
+    Text component = new TextBuilder().append(actual ? textFormatter.apply(value, format) : Literal.of(value).with(format))
         .maxWidth(layoutWidth).justify(editor.wrapText()).flipY(true).build();
     Layout replacement = new Layout(value, format, layoutWidth, component, component.raster());
     if (actual) {
@@ -143,6 +146,15 @@ public class TextBox extends Element {
     actualLayout = null;
     displayLayout = null;
   }
+
+  /** Formatter must preserve the exact source text and character order for hit testing. */
+  public void setTextFormatter(BiFunction<String, TextFormat, Text> formatter) {
+    textFormatter = formatter;
+    invalidateLayout();
+  }
+
+  public float horizontalScroll() { return horizontalScroll; }
+  public void setHorizontalScroll(float offset) { horizontalScroll = Math.max(0, offset); }
 
   /**
    * Returns the current editor text.
@@ -505,6 +517,14 @@ public class TextBox extends Element {
     presentation().scrollCursorIntoView(this);
   }
 
+  void beginPointerSelection() {
+    draggingSelection = true;
+  }
+
+  void endPointerSelection() {
+    draggingSelection = false;
+  }
+
   @Override
   public boolean onAction(Action action) {
     if (!enabled) {
@@ -540,6 +560,11 @@ public class TextBox extends Element {
       presentation().scrollCursorIntoView(this);
     }
     return enabled;
+  }
+
+  @Override
+  public boolean handleDrag(double x, double y) {
+    return onMouseMove((float) x, (float) y);
   }
 
   @Override

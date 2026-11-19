@@ -26,6 +26,7 @@ package io.viki.momentum.config;
 
 import io.viki.momentum.codec.nbt.CompoundNBT;
 import io.viki.momentum.codec.nbt.NBT;
+import io.viki.momentum.codec.nbt.NumericNBT;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -109,6 +110,26 @@ public final class Config<T> {
       return defaultValue;
     }
     NBT v = data.get(path);
+    if (v instanceof NumericNBT num) {
+      if (defaultValue instanceof Byte) {
+        return (T) Byte.valueOf(num.asByte());
+      }
+      if (defaultValue instanceof Short) {
+        return (T) Short.valueOf(num.asShort());
+      }
+      if (defaultValue instanceof Integer) {
+        return (T) Integer.valueOf(num.asInt());
+      }
+      if (defaultValue instanceof Long) {
+        return (T) Long.valueOf(num.asLong());
+      }
+      if (defaultValue instanceof Float) {
+        return (T) Float.valueOf(num.asFloat());
+      }
+      if (defaultValue instanceof Double) {
+        return (T) Double.valueOf(num.asDouble());
+      }
+    }
     return v == null ? defaultValue : (T) v.asObject();
   }
 

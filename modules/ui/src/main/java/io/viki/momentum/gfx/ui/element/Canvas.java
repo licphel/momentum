@@ -49,14 +49,18 @@ import java.util.List;
  * canvas. This class is mutable and not thread-safe.
  */
 public class Canvas extends Element implements AutoCloseable {
+  private static final List<Action> TEXT_NAVIGATION_ACTIONS =
+      List.of(UIActions.UP, UIActions.DOWN, UIActions.LEFT, UIActions.RIGHT);
+  private static final List<Action> TEXT_EDIT_ACTIONS = List.of(UIActions.BACKSPACE,
+      UIActions.DELETE, UIActions.HOME, UIActions.END, UIActions.SELECT_ALL, UIActions.UNDO,
+      UIActions.REDO, UIActions.COPY, UIActions.CUT, UIActions.PASTE);
   private final DpiContext context;
   private final ElementTreeRenderer renderer;
   private final InputRouter inputRouter;
   private @Nullable Element focusedElement;
   private boolean closed;
-  private @Nullable ScreenKeyboard keyboard;
-  private @Nullable Element keyboardReturnFocus;
   private @Nullable TextBox platformReturnFocus;
+  private @Nullable TextBox pointerSelectingText;
   private TextInputService platformKeyboard = TextInputService.NONE;
 
   /**
@@ -204,63 +208,19 @@ public class Canvas extends Element implements AutoCloseable {
     return true;
   }
 
-  /** Dismisses any platform or in-canvas text input surface and clears its return focus. */
+  /** Dismisses platform text input and clears its return focus. */
   public void dismissTextInput() {
-    closeKeyboard(false);
     platformKeyboard.dismiss();
     platformReturnFocus = null;
   }
 
   /**
-   * Reports whether a platform or in-canvas text input surface is active.
+   * Reports whether platform text input is active.
    *
    * @return {@code true} when text input currently owns a keyboard surface
    */
   public boolean textInputActive() {
-    return keyboard != null || platformKeyboard.isActive();
-  }
-
-  /**
-   * Opens platform text input or falls back to the in-canvas keyboard.
-   *
-   * @param target editable text box that requested text input
-   * @param service platform keyboard service to try first
-   */
-  private void openKeyboard(TextBox target, TextInputService service) {
-    if (!target.editable() || keyboard != null) {
-      return;
-    }
-    platformKeyboard = service;
-    if (service.open(target.multiline())) {
-      platformReturnFocus = target;
-      return;
-    }
-    keyboardReturnFocus = target;
-    keyboard = new ScreenKeyboard(this, target);
-    add(keyboard);
-    requestFocus(keyboard.children().get(0));
-  }
-
-  /**
-   * Closes the in-canvas keyboard and optionally restores the edited text.
-   *
-   * @param cancel whether the active keyboard editor should restore its original value
-   */
-  void closeKeyboard(boolean cancel) {
-    ScreenKeyboard current = keyboard;
-    if (current == null) {
-      return;
-    }
-    if (cancel) {
-      current.restore();
-    }
-    keyboard = null;
-    remove(current);
-    Element previous = keyboardReturnFocus;
-    keyboardReturnFocus = null;
-    if (previous != null && isAttached(previous) && isEffectivelyVisible(previous) && previous.acceptsFocus()) {
-      requestFocus(previous);
-    }
+    return platformKeyboard.isActive();
   }
 
   /**
@@ -285,6 +245,10 @@ public class Canvas extends Element implements AutoCloseable {
                                TextInputService textInput) {
     updateLayout();
     inputRouter.beginFrame(input);
+    if (input.mouse().isReleased(MouseButton.LEFT) && pointerSelectingText != null) {
+      pointerSelectingText.endPointerSelection();
+      pointerSelectingText = null;
+    }
     if (platformKeyboard.isActive()) {
       return false;
     }
@@ -318,11 +282,13 @@ public class Canvas extends Element implements AutoCloseable {
       return;
     }
     if (button == MouseButton.LEFT && inputRouter.hoveredElement() instanceof TextBox text
-        && !(text instanceof CommandBox)) {
+        && text.acceptsFocus()) {
       Rectangle area = text.absoluteBounds();
       Vector2 pointer = inputRouter.pointerPosition();
       text.placeCaretAtPointer(pointer.x() - area.minX(), pointer.y() - area.minY());
-      openKeyboard(text, textInput);
+      text.beginPointerSelection();
+      pointerSelectingText = text;
+      requestFocus(text);
       inputRouter.markAccepted(inputs.of(action));
       return;
     }
@@ -338,22 +304,21 @@ public class Canvas extends Element implements AutoCloseable {
   private boolean routeTextControlActions(InputMapping inputs) {
     Element focus = focusedElement();
     if (focus instanceof TextBox) {
-      for (Action action : List.of(UIActions.UP, UIActions.DOWN, UIActions.LEFT, UIActions.RIGHT)) {
+      for (Action action : TEXT_NAVIGATION_ACTIONS) {
         Input input = inputs.of(action);
         if (input.transitionedOrRepeated()) {
           inputRouter.dispatchFocusedAction(action, inputs);
         }
       }
-      if (focus instanceof CommandBox && inputs.of(UIActions.CONFIRM).transitioned()) {
-        inputRouter.dispatchFocusedAction(UIActions.CONFIRM, inputs);
+      for (Action action : TEXT_EDIT_ACTIONS) {
+        Input input = inputs.of(action);
+        if (input.transitionedOrRepeated()) {
+          inputRouter.dispatchFocusedAction(action, inputs);
+        }
       }
-    }
-    if (keyboard != null && inputs.of(UIActions.CANCEL).transitioned()) {
-      boolean cancelled = cancelFocusedAction(inputs);
-      if (cancelled) {
-        inputRouter.markAccepted(inputs.of(UIActions.CANCEL));
+      if (inputs.of(UIActions.SUBMIT).transitioned()) {
+        inputRouter.dispatchFocusedAction(UIActions.SUBMIT, inputs);
       }
-      return cancelled;
     }
     return false;
   }
@@ -662,7 +627,6 @@ public class Canvas extends Element implements AutoCloseable {
     if (closed) {
       return;
     }
-    closeKeyboard(false);
     platformKeyboard.dismiss();
     inputRouter.close();
     context.close();

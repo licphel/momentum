@@ -41,7 +41,7 @@ import org.jspecify.annotations.Nullable;
 public final class DpiContext implements AutoCloseable {
   private final @Nullable View view;
   private final TransformHandler transformHandler;
-  private final Resolution resolution;
+  private Resolution resolution;
   private Vector2 inputSize;
   private boolean closed;
 
@@ -145,6 +145,26 @@ public final class DpiContext implements AutoCloseable {
     this.resolution = resolution;
     this.transformHandler = transformHandler;
   }
+
+  /** Uses a caller-owned scaling policy. Access and replacement belong to the UI thread. */
+  public DpiContext(Resolution resolution, TransformHandler transformHandler) {
+    this(null, new Vector2(resolution.width(), resolution.height()), resolution, transformHandler);
+  }
+
+  /** Uses a caller-owned scaling policy for a native view. */
+  public DpiContext(View view, Resolution resolution, TransformHandler transformHandler) {
+    this(view, view.getInputSize(), resolution, transformHandler);
+    resolution.resize(view.getWidth(), view.getHeight());
+  }
+
+  /** Replaces the scaling policy while retaining this context and its input mapping. */
+  public void setResolution(Resolution resolution) {
+    ensureOpen();
+    resolution.resize(this.resolution.width(), this.resolution.height());
+    this.resolution = resolution;
+  }
+
+  public boolean isClosed() { return closed; }
 
   private static void validateSize(float width, float height, String name) {
     if (!Float.isFinite(width) || !Float.isFinite(height) || width <= 0.0F || height <= 0.0F) {

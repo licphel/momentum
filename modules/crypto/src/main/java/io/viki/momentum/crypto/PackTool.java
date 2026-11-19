@@ -33,8 +33,14 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
 /**
- * Packages a JAR file into the encrypted format consumed by {@link SecurePack}.
- * The generated key is written beside the output package for release tooling.
+ * Command-line packager for turning a JAR into a {@link SecurePack} archive.
+ *
+ * <p>Every non-directory JAR entry becomes an authenticated encrypted resource. The tool writes
+ * the AES-256 key to a sibling {@code .key} file so release tooling can retain the package and
+ * its key as separate artifacts; an existing sidecar key is reused for repeatable repackaging.
+ * This utility is intended for build or release tasks, not for loading packages at runtime.
+ *
+ * @see SecurePack
  */
 public final class PackTool {
   private PackTool() {

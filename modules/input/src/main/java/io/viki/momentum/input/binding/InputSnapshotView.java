@@ -5,7 +5,15 @@ import io.viki.momentum.util.InternalApi;
 import it.unimi.dsi.fastutil.objects.Object2BooleanMap;
 import it.unimi.dsi.fastutil.objects.Object2BooleanOpenHashMap;
 
-/** A per-layer accepted-input map over a parent snapshot. */
+/**
+ * Child snapshot layer that scopes input consumption without duplicating device state.
+ *
+ * <p>Physical reads and lifecycle operations delegate to the parent, while accepted inputs are
+ * stored locally and inherited by descendants. Marking an input here therefore affects only this
+ * layer and its children; sibling views retain their own acceptance decisions.
+ *
+ * @see InputSnapshot
+ */
 @InternalApi
 final class InputSnapshotView implements InputSnapshot {
   private final InputSnapshot parent;

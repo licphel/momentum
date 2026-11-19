@@ -39,9 +39,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Instance-owned raw device state.
+ * Root implementation that owns mutable device state for one snapshot hierarchy.
  *
- * <p>All access belongs to the owning input thread.
+ * <p>The root caches live key and button views, stores mapped and raw device state, and creates
+ * child layers whose acceptance flags can be scoped to a consumer. It is also the lifecycle owner:
+ * frame cleanup expires child acceptance state, while input cleanup resets held device state and
+ * disables the active raw joystick. All access belongs to the owning input thread.
+ *
+ * @see InputSnapshot
  */
 @InternalApi
 final class InputSnapshotRoot implements InputSnapshot {

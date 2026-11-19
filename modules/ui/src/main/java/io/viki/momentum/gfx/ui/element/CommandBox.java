@@ -74,6 +74,11 @@ public final class CommandBox extends TextBox {
       navigate(1);
       return true;
     }
+    // CONFIRM also represents a pointer click in the UI layer. Only the dedicated SUBMIT
+    // action (bound to Enter) may send a command.
+    if (action.equals(UIActions.CONFIRM)) {
+      return true;
+    }
     return super.onAction(action);
   }
 

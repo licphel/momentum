@@ -116,19 +116,21 @@ public final class TextBoxContent implements ElementRenderer, TextBoxPresentatio
         : textBox.displayLayoutForRender(rendered, renderedFormat, contentWidth);
     // Update scroll content dimensions from the raster bounds.
     updateContentSize(textBox, actual.raster(), padding);
+    if (textBox.enclosingScrollPaneForRender() == null) updateHorizontalScroll(textBox, actual.raster(), contentWidth);
+    Rectangle contentArea = Rectangle.of(area.minX() - textBox.horizontalScroll(), area.minY(), area.width(), area.height());
 
     // Clip every text-box visual, including selection and caret, to its content area.
     graphics.pushScissor(area);
     try {
       // Draw selection highlights before glyphs so text remains readable.
       if (!value.isEmpty()) {
-        drawSelection(graphics, textBox, area, padding, actual.raster());
+        drawSelection(graphics, textBox, contentArea, padding, actual.raster());
       }
       // Draw the cached text component at the content origin.
-      graphics.drawText(display.component(), area.minX() + padding, area.minY() + padding);
+      graphics.drawText(display.component(), contentArea.minX() + padding, contentArea.minY() + padding);
       // Draw the insertion caret on top of the text when editing.
       if (textBox.focused() && textBox.editor().editable() && textBox.enabled()) {
-        drawCaret(graphics, textBox, area, padding, actual.raster());
+        drawCaret(graphics, textBox, contentArea, padding, actual.raster());
       }
     } finally {
       graphics.popScissor();
@@ -158,7 +160,7 @@ public final class TextBoxContent implements ElementRenderer, TextBoxPresentatio
         return textBox.text().length();
       }
     }
-    int hit = raster.hitTest(x - padding, y - padding);
+    int hit = raster.hitTest(x + textBox.horizontalScroll() - padding, y - padding);
     return hit < 0 ? textBox.text().length()
         : Mutil.clamp(hit, 0, textBox.text().length());
   }
@@ -166,15 +168,12 @@ public final class TextBoxContent implements ElementRenderer, TextBoxPresentatio
   /**
    * Scrolls the containing pane until the text box's caret is visible.
    *
-   * <p>If the text box is not hosted by a {@link ScrollPane}, this method does nothing.
+   * <p>Standalone unwrapped controls maintain their own horizontal offset.
    *
    * @param textBox text box whose caret should be revealed
    */
   public void scrollCursorIntoView(TextBox textBox) {
     ScrollPane scrollPane = textBox.enclosingScrollPaneForRender();
-    if (scrollPane == null) {
-      return;
-    }
     float padding = PADDING;
     float x = padding;
     float y = padding;
@@ -183,6 +182,11 @@ public final class TextBoxContent implements ElementRenderer, TextBoxPresentatio
     Raster raster = textBox.actualLayoutForRender(renderedFormat,
         layoutWidth(textBox, textBox.bounds().width(), padding)).raster();
     updateContentSize(textBox, raster, padding);
+    if (scrollPane == null) {
+      updateHorizontalScroll(textBox, raster, layoutWidth(textBox, textBox.bounds().width(), padding));
+      return;
+    }
+    textBox.setHorizontalScroll(0);
     LayoutRun run = runAtCursor(textBox, raster);
     if (run != null) {
       int localIndex = Mutil.clamp(textBox.cursorIndex() - run.textStart(),
@@ -192,6 +196,23 @@ public final class TextBoxContent implements ElementRenderer, TextBoxPresentatio
       height = caretHeight();
     }
     scrollPane.scrollToVisible(textBox, Rectangle.of(x, y, 1.0F, height));
+  }
+
+  /** Keeps a caret visible and clamps obsolete offsets after deleting text or widening the viewport. */
+  public static float visibleCaretOffset(float current, float caret, float viewport, float contentWidth) {
+    float width = Math.max(1, viewport - 1);
+    float target = current;
+    if (caret < current) target = caret;
+    else if (caret > current + width) target = caret - width;
+    return Math.max(0, Math.min(target, Math.max(contentWidth, caret) - width));
+  }
+
+  private void updateHorizontalScroll(TextBox textBox, Raster raster, float viewport) {
+    if (textBox.wrapText()) { textBox.setHorizontalScroll(0); return; }
+    LayoutRun run = runAtCursor(textBox, raster);
+    float caret = run == null ? 0 : offsetFor(run, textBox.cursorIndex() - run.textStart());
+    textBox.setHorizontalScroll(visibleCaretOffset(textBox.horizontalScroll(), caret, viewport,
+        Math.max(0, raster.bounds().maxX())));
   }
 
   private void drawSelection(Graphics graphics, TextBox textBox, Rectangle area, float padding,

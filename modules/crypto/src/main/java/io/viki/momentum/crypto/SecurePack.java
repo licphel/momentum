@@ -36,9 +36,19 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * Reads and writes authenticated encrypted resource packs whose paths and contents are protected.
- * The outer file does not expose logical entry names. Instances are not thread-safe; coordinate
- * access with {@link #close()} so decrypted data is not cleared during a read.
+ * Reads and writes authenticated encrypted resource packs.
+ *
+ * <p>The package index and every resource payload are authenticated with AES-GCM, so a caller
+ * cannot trust a name or byte sequence until the corresponding operation succeeds. Logical entry
+ * names are stored only inside the encrypted index; the outer file exposes no resource listing.
+ *
+ * <p>An open pack owns decrypted index metadata and a copy of the key. Instances are not
+ * thread-safe, and callers must finish all {@link #walk(String)}, {@link #read(String)}, and
+ * {@link #stream(String)} operations before invoking {@link #close()}. Closing wipes the owned
+ * key, index, and encrypted package bytes; the pack must not be used afterward.
+ *
+ * @see CryptoBox
+ * @see SecurePackClassLoader
  */
 public final class SecurePack implements AutoCloseable {
   private static final int MAGIC = 0x52504B31;
@@ -175,17 +185,26 @@ public final class SecurePack implements AutoCloseable {
   }
 
   /**
-   * Reads and decrypts a resource by its logical path.
+   * Lists logical resource paths below a package directory.
    *
-   * @param path logical resource path stored in the package
-   * @return decrypted resource bytes, or {@code null} if the path is absent
-   * @throws CryptoException if the resource fails authentication or decryption
+   * <p>The returned stream contains package-relative paths whose prefix is the requested
+   * directory. The stream is backed by this pack and must be consumed before {@link #close()}.
+   *
+   * @param directory package-relative directory, without a trailing separator
+   * @return stream of matching resource paths
    */
   public Stream<String> walk(String directory) {
     String prefix = directory.isEmpty() ? "" : directory + "/";
     return entries.keySet().stream().filter(path -> path.startsWith(prefix));
   }
 
+  /**
+   * Reads and decrypts a resource by its logical path.
+   *
+   * @param path logical resource path stored in the package
+   * @return decrypted resource bytes, or {@code null} if the path is absent
+   * @throws CryptoException if the resource fails authentication or decryption
+   */
   public byte @Nullable [] read(String path) {
     Entry entry = entries.get(path);
     if (entry == null) {

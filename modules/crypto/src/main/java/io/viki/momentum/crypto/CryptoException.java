@@ -26,7 +26,16 @@ package io.viki.momentum.crypto;
 
 import java.io.Serial;
 
-/** Reports a failure while protecting, verifying, or decrypting package data. */
+/**
+ * Unchecked failure raised when cryptographic processing or protected-package authentication
+ * cannot complete.
+ *
+ * <p>The message identifies the operation that failed. When the provider reports a lower-level
+ * cause, it is retained for diagnostics through {@link #getCause()}.
+ *
+ * @see CryptoBox
+ * @see SecurePack
+ */
 public final class CryptoException extends RuntimeException {
   @Serial
   private static final long serialVersionUID = 2026103100L;

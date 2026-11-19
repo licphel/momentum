@@ -33,8 +33,17 @@ import java.security.*;
 import java.util.Arrays;
 
 /**
- * Provides cryptographic primitives for creating and verifying protected package data.
- * Methods may be called concurrently; returned arrays are owned by the caller.
+ * Stateless cryptographic operations used by {@link SecurePack} and package tooling.
+ *
+ * <p>Authenticated encryption uses AES-256-GCM. Callers must provide a fresh nonce for every
+ * encryption under the same key and must retain the nonce alongside the ciphertext. Key
+ * derivation uses HMAC-SHA-256 with caller-provided salt and context, while signatures use
+ * Ed25519. None of the methods retain caller-owned key or input arrays.
+ *
+ * <p>This class is thread-safe because its operations do not share mutable cipher state. Every
+ * returned array is newly allocated and owned by the caller.
+ *
+ * @see SecurePack
  */
 public final class CryptoBox {
   /** Length in bytes of AES-256 keys produced by this class. */

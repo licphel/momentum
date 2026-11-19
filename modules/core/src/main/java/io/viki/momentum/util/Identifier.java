@@ -58,17 +58,20 @@ public record Identifier(Namespace namespace, String path) {
       throw new IllegalArgumentException("Identifier must not be blank");
     }
 
+    Namespace namespace;
     int colon = full.indexOf(':');
     if (colon < 0) {
-      throw new IllegalArgumentException("No namespace defined for '" + full + "'");
+      namespace = Namespace.fallback();
+    } else {
+      String namespacePart = full.substring(0, colon);
+      namespace = Namespace.of(namespacePart);
     }
     if (colon == full.length() - 1) {
       throw new IllegalArgumentException("Identifier has empty path: '" + full + "'");
     }
 
-    String namespacePart = full.substring(0, colon);
     String pathPart = full.substring(colon + 1);
-    return new Identifier(Namespace.of(namespacePart), pathPart);
+    return new Identifier(namespace, pathPart);
   }
 
   /**

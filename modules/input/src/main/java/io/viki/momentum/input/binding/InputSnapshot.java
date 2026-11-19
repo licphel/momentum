@@ -27,9 +27,20 @@ package io.viki.momentum.input.binding;
 import io.viki.momentum.input.Input;
 
 /**
- * A view of one sampled input frame. The root owns device state; views add only per-input accept
- * state and delegate physical reads to their parent. Instances are confined to their owning input
- * thread.
+ * Frame-scoped access to physical input state and hierarchical input consumption.
+ *
+ * <p>The root created by {@link #create()} owns keyboard, mouse, mapped gamepad, and raw joystick
+ * state. A child returned by {@link #makeView()} shares those reads but keeps its own acceptance
+ * layer, so a UI, gameplay system, or other consumer can claim an input without mutating the
+ * device state observed by sibling layers. Acceptance flows from each parent to its descendants.
+ *
+ * <p>Callers update the root's device state, create views for consumers, and finish the frame with
+ * {@link #endFrame()}. Use {@link #clearFrameState()} for transient press, release, and repeat
+ * flags; use {@link #clearInputState()} when focus loss or another lifecycle boundary requires all
+ * held state to be released. Implementations are confined to their owning input thread.
+ *
+ * @see InputBindings
+ * @see Input
  */
 public interface InputSnapshot {
   /** Number of raw joystick slots stored by the root snapshot. */
