@@ -30,9 +30,13 @@ import io.viki.momentum.gfx.ui.look.auto.AutoTextViewRenderer;
 import io.viki.momentum.gfx.ui.present.ElementRenderer;
 import io.viki.momentum.math.shape.Rectangle;
 import org.jspecify.annotations.Nullable;
+import io.viki.momentum.input.Action;
+import io.viki.momentum.gfx.ui.UIActions;
+import io.viki.momentum.gfx.util.impl.Graphics;
+import io.viki.momentum.gfx.tint.Color;
 
 /**
- * Displays a rich {@link Text} component without accepting pointer or keyboard input.
+ * Displays rich text, optionally allowing selection and copying (never editing).
  *
  * <p>A text view has no background or border of its own. Its bounds are used as the clipping
  * region and text origin, so it can be placed directly inside a window or another container.
@@ -45,6 +49,84 @@ public final class TextView extends Element {
   private @Nullable Text layoutSource;
   private float layoutWidth;
   private boolean layoutWrap;
+  private boolean selectable;
+  private boolean dragging;
+  private int anchor, cursor;
+  private static final Color SELECTION = new Color(0.2F, 0.45F, 0.85F, 0.55F);
+
+  public boolean selectable() { return selectable; }
+  public void setSelectable(boolean value) {
+    selectable = value;
+    if (!value) { dragging = false; anchor = cursor = 0; }
+  }
+  public int selectionStart() { return Math.min(anchor, cursor); }
+  public int selectionEnd() { return Math.max(anchor, cursor); }
+  public String selectedText() { return text.text().substring(selectionStart(), selectionEnd()); }
+  public void select(int start, int end) {
+    java.util.Objects.checkFromToIndex(Math.min(start, end), Math.max(start, end), text.text().length());
+    anchor = start;
+    cursor = end;
+  }
+
+  @Override public boolean acceptsFocus() { return selectable; }
+  @Override public void onFocusChanged(boolean focused) { if (!focused) dragging = false; }
+  @Override public boolean onMouseMove(float x, float y) {
+    if (dragging) cursor = hitIndex(x, y);
+    return selectable;
+  }
+  @Override public boolean handleDragStart(double x, double y) {
+    if (!selectable) return false;
+    Canvas canvas = owningCanvas();
+    if (canvas != null) canvas.requestFocus(this);
+    anchor = cursor = hitIndex((float) x, (float) y);
+    dragging = true;
+    return true;
+  }
+  @Override public boolean handleDrag(double x, double y) {
+    if (!dragging) return false;
+    cursor = hitIndex((float) x, (float) y);
+    return true;
+  }
+  @Override public void handleDragEnd() { dragging = false; }
+  @Override public boolean onAction(Action action) {
+    if (!selectable) return false;
+    if (action.equals(UIActions.SELECT_ALL)) { select(0, text.text().length()); return true; }
+    if (action.equals(UIActions.COPY)) {
+      Canvas canvas = owningCanvas();
+      if (canvas != null && anchor != cursor) canvas.copyToClipboard(selectedText());
+      return true;
+    }
+    return action.equals(UIActions.CONFIRM);
+  }
+
+  private int hitIndex(float x, float y) {
+    int hit = layoutForRender(bounds().width()).raster().hitTest(x, y);
+    return hit < 0 ? y < 0 ? 0 : text.text().length() : Math.min(hit, text.text().length());
+  }
+
+  /** Draw before the text at the same origin/width used for layout and hit testing. */
+  public void drawSelection(Graphics graphics, Rectangle area) {
+    if (!selectable || anchor == cursor) return;
+    var previous = graphics.gradient();
+    graphics.setTint(SELECTION);
+    for (var run : layoutForRender(area.width()).raster().runs()) {
+      int start = Math.max(selectionStart(), run.textStart());
+      int end = Math.min(selectionEnd(), run.textStart() + run.text().length());
+      if (start >= end) continue;
+      float left = Float.POSITIVE_INFINITY, right = 0;
+      for (var glyph : run.glyphs()) {
+        int from = Math.max(start - run.textStart(), glyph.start());
+        int to = Math.min(end - run.textStart(), glyph.end());
+        if (from >= to) continue;
+        float width = glyph.w() / Math.max(1, glyph.end() - glyph.start());
+        left = Math.min(left, glyph.x() + width * (from - glyph.start()));
+        right = Math.max(right, glyph.x() + width * (to - glyph.start()));
+      }
+      if (left != Float.POSITIVE_INFINITY)
+        graphics.drawRectangle(area.minX() + left, area.minY() + run.lineTop(), Math.max(1, right - left), run.lineHeight());
+    }
+    graphics.setTint(previous);
+  }
 
   /**
    * Creates a rich text view.
@@ -75,6 +157,8 @@ public final class TextView extends Element {
     if (text != value) {
       text = value;
       layout = null;
+      anchor = Math.min(anchor, text.text().length());
+      cursor = Math.min(cursor, text.text().length());
     }
   }
 

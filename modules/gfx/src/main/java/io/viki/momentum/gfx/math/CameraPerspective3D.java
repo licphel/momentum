@@ -24,9 +24,8 @@
 
 package io.viki.momentum.gfx.math;
 
-import io.viki.momentum.math.util.Mutil;
-
 import io.viki.momentum.math.Matrix4x4;
+import io.viki.momentum.math.util.Mutil;
 
 /**
  * A 3D perspective camera.

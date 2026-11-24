@@ -177,6 +177,19 @@ public final class OpenGLCache {
     }
   }
 
+  /** Mirrors the automatic unbinding performed when a framebuffer is deleted. */
+  void invalidateFramebuffer(int id) {
+    if (fboR == id) fboR = 0;
+    if (fboW == id) fboW = 0;
+  }
+
+  /** Removes a deleted texture from every cached texture unit. */
+  void invalidateTexture(int id) {
+    for (int unit = 0; unit < textures.length; unit++) {
+      if (textures[unit] == id) textures[unit] = 0;
+    }
+  }
+
   /**
    * Binds a buffer object to the given target, not using cache.
    *

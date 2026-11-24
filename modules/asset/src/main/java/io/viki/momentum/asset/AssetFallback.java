@@ -40,7 +40,7 @@ public final class AssetFallback {
    * @throws NullPointerException if type fallback has not been registered
    */
   @SuppressWarnings("all")
-  public static <T> T get(Class<T> type) {
+  static <T> T get(Class<T> type) {
     Object obj = STORE.getOrDefault(type, null);
     if  (obj == null) {
       throw new NullPointerException("Type fallback of " + type.getName() + " is not registered");

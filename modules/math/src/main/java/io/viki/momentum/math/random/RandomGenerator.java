@@ -100,6 +100,15 @@ public interface RandomGenerator {
   int nextInt(int bound);
 
   /**
+   * Returns a random non-negative {@code long} in {@code [0, bound)}.
+   *
+   * @param bound the upper bound (exclusive); must be positive
+   * @return a random long between 0 (inclusive) and {@code bound} (exclusive)
+   * @throws IllegalArgumentException if {@code bound <= 0}
+   */
+  long nextLong(long bound);
+
+  /**
    * Returns a random boolean (50% chance).
    *
    * @return true or false with equal probability
@@ -128,6 +137,17 @@ public interface RandomGenerator {
    */
   default int nextInt(int min, int max) {
     return min + nextInt(max - min);
+  }
+
+  /**
+   * Returns a random {@code long} in {@code [min, max)}.
+   *
+   * @param min lower bound (inclusive)
+   * @param max upper bound (exclusive); must be greater than {@code min}
+   * @return a random long in the specified range
+   */
+  default long nextLong(long min, long max) {
+    return min + nextLong(max - min);
   }
 
   /**

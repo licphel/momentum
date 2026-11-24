@@ -60,7 +60,7 @@ public final class AutoDropDownRenderer implements ElementRenderer {
   }
 
   private static void drawSelectedOption(Graphics graphics, DropDown dropDown, Rectangle area) {
-    AutoRendererSupport.drawText(graphics, dropDown.selectedOption(),
+    graphics.drawText(dropDown.selectedOption(),
         area.minX() + AutoRendererSupport.PADDING, area.centralY(), AutoRendererSupport.LEFT_CENTER);
   }
 

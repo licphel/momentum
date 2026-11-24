@@ -46,6 +46,7 @@ public final class AutoTextViewRenderer implements ElementRenderer {
     Text component = view.layoutForRender(area.width());
     graphics.pushScissor(area);
     try {
+      view.drawSelection(graphics, area);
       graphics.drawText(component, area.minX(), area.minY());
     } finally {
       graphics.popScissor();

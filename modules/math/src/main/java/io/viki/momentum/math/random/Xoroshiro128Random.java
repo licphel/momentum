@@ -99,6 +99,21 @@ public final class Xoroshiro128Random implements RandomGenerator {
   }
 
   @Override
+  public long nextLong(long bound) {
+    if (bound <= 0) {
+      throw new IllegalArgumentException("bound must be > 0: " + bound);
+    }
+    long bits = nextLong() >>> 1;
+    long value = bits % bound;
+    // Reject the incomplete final bucket, including when the addition overflows.
+    while (bits - value + (bound - 1) < 0) {
+      bits = nextLong() >>> 1;
+      value = bits % bound;
+    }
+    return value;
+  }
+
+  @Override
   public int nextInt(int bound) {
     if (bound <= 0) {
       throw new IllegalArgumentException("bound must be > 0");

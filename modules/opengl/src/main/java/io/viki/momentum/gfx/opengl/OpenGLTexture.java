@@ -263,7 +263,9 @@ public final class OpenGLTexture implements Texture, Handle {
         }
       } finally {
         glDeleteFramebuffers(fbos[0]);
+        ctx.cache.invalidateFramebuffer(fbos[0]);
         glDeleteFramebuffers(fbos[1]);
+        ctx.cache.invalidateFramebuffer(fbos[1]);
         if (previousReadFramebuffer == previousDrawFramebuffer) {
           cache.bindFramebuffer(GL_FRAMEBUFFER, previousReadFramebuffer);
         } else {
@@ -285,6 +287,7 @@ public final class OpenGLTexture implements Texture, Handle {
     ctx.submit(() -> {
       if (handle != 0) {
         glDeleteTextures(handle);
+        ctx.cache.invalidateTexture(handle);
         handle = 0;
       }
     });

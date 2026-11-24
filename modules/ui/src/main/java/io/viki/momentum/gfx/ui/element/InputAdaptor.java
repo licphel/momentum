@@ -53,6 +53,15 @@ public interface InputAdaptor {
     return false;
   }
 
+  /** Accepts pointer capture for a drag starting at local coordinates. */
+  default boolean handleDragStart(double x, double y) {
+    return false;
+  }
+
+  /** Releases pointer capture after release, cancellation, or detachment. */
+  default void handleDragEnd() {
+  }
+
   /** Handles a drag at local pointer coordinates. */
   default boolean handleDrag(double x, double y) {
     return false;

@@ -91,7 +91,7 @@ public final class AutoSliderRenderer implements ElementRenderer {
   }
 
   private static void drawValue(Graphics graphics, Slider slider, Rectangle area) {
-    AutoRendererSupport.drawText(graphics, slider.displayValue(),
+    graphics.drawText(slider.displayValue(),
         area.maxX() + slider.valueGapForRender(), area.centralY(),
         AutoRendererSupport.LEFT_CENTER);
   }

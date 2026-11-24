@@ -148,10 +148,12 @@ public final class OpenGLRenderTarget implements RenderTarget {
     ctx.submit(() -> {
       if (handle != 0) {
         glDeleteFramebuffers(handle);
+        ctx.cache.invalidateFramebuffer(handle);
         handle = 0;
       }
       if (colorTex != 0) {
         glDeleteTextures(colorTex);
+        ctx.cache.invalidateTexture(colorTex);
         colorTex = 0;
       }
       if (depthRbo != 0) {
@@ -270,9 +272,11 @@ public final class OpenGLRenderTarget implements RenderTarget {
         } finally {
           if (readFbo != 0) {
             glDeleteFramebuffers(readFbo);
+            ctx.cache.invalidateFramebuffer(readFbo);
           }
           if (drawFbo != 0) {
             glDeleteFramebuffers(drawFbo);
+            ctx.cache.invalidateFramebuffer(drawFbo);
           }
           cache.bindFramebuffer(GL_READ_FRAMEBUFFER, previousReadFramebuffer);
           cache.bindFramebuffer(GL_DRAW_FRAMEBUFFER, previousDrawFramebuffer);

@@ -131,7 +131,7 @@ public final class Polyd implements Shaped<Polyd> {
   public static Polyd of(Rectangled... rectangles) {
     List<ConvexPart> parts = new ArrayList<>();
 
-    for  (Rectangled rectangle : rectangles) {
+    for (Rectangled rectangle : rectangles) {
       ConvexPart part = ConvexPart.of(new double[] {
           rectangle.minX(), rectangle.minY(),
           rectangle.maxX(), rectangle.minY(),
@@ -518,32 +518,6 @@ public final class Polyd implements Shaped<Polyd> {
   }
 
   /**
-   * Returns whether the polygon interiors overlap. Edge or vertex contact alone
-   * does not count as an intersection. Empty polygons never intersect.
-   * The check allocates no objects and takes O(sum((n + m)^2)) time over pairs of convex components with n and m
-   * vertices.
-   *
-   * @param other polygon to test in the same coordinate space
-   * @return whether any convex component interiors overlap
-   */
-  public boolean intersects(Polyd other) {
-    if (isEmpty() || other.isEmpty() || !bounds.intersects(other.bounds)) {
-      return false;
-    }
-
-    for (ConvexPart first : parts) {
-      for (ConvexPart second : other.parts) {
-        if (first.minX < second.maxX && first.maxX > second.minX
-            && first.minY < second.maxY && first.maxY > second.minY
-            && !first.hasSeparatingAxis(second) && !second.hasSeparatingAxis(first)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  /**
    * Returns a new polygon scaled by the given factors.
    *
    * @param sx x scale factor
@@ -583,6 +557,52 @@ public final class Polyd implements Shaped<Polyd> {
     return new Polyd(translated);
   }
 
+  @Override
+  public double minX() {
+    return bounds.minX();
+  }
+
+  @Override
+  public double minY() {
+    return bounds.minY();
+  }
+
+  @Override
+  public double maxX() {
+    return bounds.maxX();
+  }
+
+  @Override
+  public double maxY() {
+    return bounds.maxY();
+  }
+
+  /**
+   * Returns whether the polygon interiors overlap. Edge or vertex contact alone
+   * does not count as an intersection. Empty polygons never intersect.
+   * The check allocates no objects and takes O(sum((n + m)^2)) time over pairs of convex components with n and m
+   * vertices.
+   *
+   * @param other polygon to test in the same coordinate space
+   * @return whether any convex component interiors overlap
+   */
+  public boolean intersects(Polyd other) {
+    if (isEmpty() || other.isEmpty() || !bounds.intersects(other.bounds)) {
+      return false;
+    }
+
+    for (ConvexPart first : parts) {
+      for (ConvexPart second : other.parts) {
+        if (first.minX < second.maxX && first.maxX > second.minX
+            && first.minY < second.maxY && first.maxY > second.minY
+            && !first.hasSeparatingAxis(second) && !second.hasSeparatingAxis(first)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /**
    * Narrows this polygon to single precision.
    *
@@ -602,26 +622,6 @@ public final class Polyd implements Shaped<Polyd> {
       converted[component] = Poly.of(vertices);
     }
     return Poly.of(converted);
-  }
-
-  @Override
-  public double minX() {
-    return bounds.minX();
-  }
-
-  @Override
-  public double minY() {
-    return bounds.minY();
-  }
-
-  @Override
-  public double maxX() {
-    return bounds.maxX();
-  }
-
-  @Override
-  public double maxY() {
-    return bounds.maxY();
   }
 
   private ConvexPart part(int convexIndex) {

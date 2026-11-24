@@ -51,6 +51,7 @@ import java.util.List;
 public class Canvas extends Element implements AutoCloseable {
   private static final List<Action> TEXT_NAVIGATION_ACTIONS =
       List.of(UIActions.UP, UIActions.DOWN, UIActions.LEFT, UIActions.RIGHT);
+  private static final List<Action> TEXT_SELECTION_ACTIONS = List.of(UIActions.SELECT_ALL, UIActions.COPY);
   private static final List<Action> TEXT_EDIT_ACTIONS = List.of(UIActions.BACKSPACE,
       UIActions.DELETE, UIActions.HOME, UIActions.END, UIActions.SELECT_ALL, UIActions.UNDO,
       UIActions.REDO, UIActions.COPY, UIActions.CUT, UIActions.PASTE);
@@ -303,6 +304,13 @@ public class Canvas extends Element implements AutoCloseable {
    */
   private boolean routeTextControlActions(InputMapping inputs) {
     Element focus = focusedElement();
+    if (focus instanceof TextView view && view.selectable()) {
+      for (Action action : TEXT_SELECTION_ACTIONS) {
+        if (inputs.of(action).transitionedOrRepeated())
+          inputRouter.dispatchFocusedAction(action, inputs);
+      }
+      return false;
+    }
     if (focus instanceof TextBox) {
       for (Action action : TEXT_NAVIGATION_ACTIONS) {
         Input input = inputs.of(action);

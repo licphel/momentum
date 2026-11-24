@@ -131,7 +131,7 @@ public final class Poly implements Shape<Poly> {
   public static Poly of(Rectangle... rectangles) {
     List<ConvexPart> parts = new ArrayList<>();
 
-    for  (Rectangle rectangle : rectangles) {
+    for (Rectangle rectangle : rectangles) {
       ConvexPart part = ConvexPart.of(new float[] {
           rectangle.minX(), rectangle.minY(),
           rectangle.maxX(), rectangle.minY(),
@@ -518,32 +518,6 @@ public final class Poly implements Shape<Poly> {
   }
 
   /**
-   * Returns whether the polygon interiors overlap. Edge or vertex contact alone
-   * does not count as an intersection. Empty polygons never intersect.
-   * The check allocates no objects and takes O(sum((n + m)^2)) time over pairs of convex components with n and m
-   * vertices.
-   *
-   * @param other polygon to test in the same coordinate space
-   * @return whether any convex component interiors overlap
-   */
-  public boolean intersects(Poly other) {
-    if (isEmpty() || other.isEmpty() || !bounds.intersects(other.bounds)) {
-      return false;
-    }
-
-    for (ConvexPart first : parts) {
-      for (ConvexPart second : other.parts) {
-        if (first.minX < second.maxX && first.maxX > second.minX
-            && first.minY < second.maxY && first.maxY > second.minY
-            && !first.hasSeparatingAxis(second) && !second.hasSeparatingAxis(first)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  /**
    * Returns a new polygon scaled by the given factors.
    *
    * @param sx x scale factor
@@ -583,25 +557,6 @@ public final class Poly implements Shape<Poly> {
     return new Poly(translated);
   }
 
-  /**
-   * Promotes this polygon to double precision.
-   *
-   * @return this polygon as a {@link Polyd}
-   */
-  public Polyd toPolyd() {
-    Polyd[] converted = new Polyd[parts.length];
-    for (int component = 0; component < parts.length; component++) {
-      ConvexPart part = parts[component];
-      Vector2d[] vertices = new Vector2d[part.vertexCount()];
-      for (int vertex = 0; vertex < vertices.length; vertex++) {
-        int coordinateIndex = part.coordinateIndex(vertex);
-        vertices[vertex] = new Vector2d(part.coordinates[coordinateIndex], part.coordinates[coordinateIndex + 1]);
-      }
-      converted[component] = Polyd.of(vertices);
-    }
-    return Polyd.of(converted);
-  }
-
   @Override
   public float minX() {
     return bounds.minX();
@@ -620,6 +575,51 @@ public final class Poly implements Shape<Poly> {
   @Override
   public float maxY() {
     return bounds.maxY();
+  }
+
+  /**
+   * Returns whether the polygon interiors overlap. Edge or vertex contact alone
+   * does not count as an intersection. Empty polygons never intersect.
+   * The check allocates no objects and takes O(sum((n + m)^2)) time over pairs of convex components with n and m
+   * vertices.
+   *
+   * @param other polygon to test in the same coordinate space
+   * @return whether any convex component interiors overlap
+   */
+  public boolean intersects(Poly other) {
+    if (isEmpty() || other.isEmpty() || !bounds.intersects(other.bounds)) {
+      return false;
+    }
+
+    for (ConvexPart first : parts) {
+      for (ConvexPart second : other.parts) {
+        if (first.minX < second.maxX && first.maxX > second.minX
+            && first.minY < second.maxY && first.maxY > second.minY
+            && !first.hasSeparatingAxis(second) && !second.hasSeparatingAxis(first)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Promotes this polygon to double precision.
+   *
+   * @return this polygon as a {@link Polyd}
+   */
+  public Polyd toPolyd() {
+    Polyd[] converted = new Polyd[parts.length];
+    for (int component = 0; component < parts.length; component++) {
+      ConvexPart part = parts[component];
+      Vector2d[] vertices = new Vector2d[part.vertexCount()];
+      for (int vertex = 0; vertex < vertices.length; vertex++) {
+        int coordinateIndex = part.coordinateIndex(vertex);
+        vertices[vertex] = new Vector2d(part.coordinates[coordinateIndex], part.coordinates[coordinateIndex + 1]);
+      }
+      converted[component] = Polyd.of(vertices);
+    }
+    return Polyd.of(converted);
   }
 
   private ConvexPart part(int convexIndex) {

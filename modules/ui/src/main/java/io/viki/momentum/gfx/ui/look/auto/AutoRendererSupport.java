@@ -24,7 +24,6 @@
 
 package io.viki.momentum.gfx.ui.look.auto;
 
-import io.viki.momentum.gfx.text.Text;
 import io.viki.momentum.gfx.text.TextFormat;
 import io.viki.momentum.gfx.tint.Color;
 import io.viki.momentum.gfx.util.Alignment;
@@ -67,10 +66,6 @@ final class AutoRendererSupport {
   static final Color SELECTION = new Color(0.2F, 0.45F, 0.85F, 0.55F);
 
   private AutoRendererSupport() {
-  }
-
-  static void drawText(Graphics graphics, Text value, float x, float y, Alignment alignment) {
-    graphics.drawText(value, x, y, alignment);
   }
 
   static void fill(Graphics graphics, Rectangle area, Color color) {

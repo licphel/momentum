@@ -420,10 +420,27 @@ public final class Slider extends Element {
   }
 
   @Override
+  public boolean handleDragStart(double x, double y) {
+    if (!enabled) return false;
+    dragging = true;
+    updateFromPointer((float) x);
+    return true;
+  }
+
+  @Override
+  public boolean handleDrag(double x, double y) {
+    if (!enabled || !dragging) return false;
+    updateFromPointer((float) x);
+    return true;
+  }
+
+  @Override
+  public void handleDragEnd() {
+    dragging = false;
+  }
+
+  @Override
   public boolean onMouseMove(float x, float y) {
-    if (enabled && dragging) {
-      updateFromPointer(x);
-    }
     return enabled;
   }
 

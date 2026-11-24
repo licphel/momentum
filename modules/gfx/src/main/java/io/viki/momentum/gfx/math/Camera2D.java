@@ -40,6 +40,8 @@ import io.viki.momentum.math.shape.Rectangle;
  * {@code height/zoom} vertically, centered on the position.
  */
 public class Camera2D {
+  private static final float EPSILON = 1E-6F;
+
   private final TransformHandler handler;
   private Vector2 center;
   private float width;
@@ -51,16 +53,17 @@ public class Camera2D {
 
   /**
    * Creates a camera with the specified viewport dimensions.
+   * Nonpositive initial dimensions use one pixel until a usable viewport is available.
    *
    * @param width   viewport width in pixels
    * @param height  viewport height in pixels
    * @param handler the transform handler encoding coordinate-system conventions
    */
   public Camera2D(float width, float height, TransformHandler handler) {
-    this.width = width;
-    this.height = height;
+    this.width = width > EPSILON ? width : 1;
+    this.height = height > EPSILON ? height : 1;
     this.handler = handler;
-    this.center = new Vector2(width / 2, height / 2);
+    this.center = new Vector2(this.width / 2, this.height / 2);
   }
 
   /**
@@ -167,7 +170,7 @@ public class Camera2D {
    * @return aspect ratio, or 1.0 if height is zero
    */
   public float aspectRatio() {
-    return height != 0.0F ? width / height : 1.0F;
+    return height > EPSILON ? width / height : 1.0F;
   }
 
   /**
@@ -182,11 +185,15 @@ public class Camera2D {
 
   /**
    * Sets the orthographic projection dimensions.
+   * Nonpositive dimensions retain the previous projection, as when a window is minimized.
    *
    * @param width  viewport width in pixels
    * @param height viewport height in pixels
    */
   public void setOrthographic(float width, float height) {
+    if (width <= EPSILON || height <= EPSILON) {
+      return;
+    }
     this.width = width;
     this.height = height;
     dirty = true;
@@ -194,21 +201,29 @@ public class Camera2D {
 
   /**
    * Sets the orthographic width, automatically updating height to preserve aspect ratio.
+   * Nonpositive widths retain the previous projection.
    *
    * @param width new viewport width in pixels
    */
   public void setOrthographicByAspect(float width) {
+    if (width <= EPSILON) {
+      return;
+    }
+    float aspect = aspectRatio();
     this.width = width;
-    height = width / aspectRatio();
+    height = width / aspect;
     dirty = true;
   }
 
   /**
-   * Sets the zoom level.
+   * Sets the zoom level. Nonpositive values retain the previous zoom.
    *
    * @param zoom zoom factor (1.0 = normal, >1.0 = zoomed in)
    */
   public void setZoom(float zoom) {
+    if (zoom <= EPSILON) {
+      return;
+    }
     this.zoom = zoom;
     dirty = true;
   }
@@ -261,9 +276,12 @@ public class Camera2D {
    *
    * @param screenPos screen-space position in pixels
    * @param viewport  screen rectangle (x, y, width, height)
-   * @return world-space position
+   * @return world-space position, or the camera center when the viewport has no area
    */
   public Vector2 unproject(Vector2 screenPos, Rectangle viewport) {
+    if (viewport.width() <= EPSILON || viewport.height() <= EPSILON) {
+      return center;
+    }
     float ndcX = 2.0F * (screenPos.x() - viewport.minX()) / viewport.width() - 1.0F;
     float ndcY = -2.0F * (screenPos.y() - viewport.minY()) / viewport.height() + 1.0F;
     Vector3 world = viewProjectionMatrix().invert().transform(new Vector3(ndcX, ndcY, 0.0F));

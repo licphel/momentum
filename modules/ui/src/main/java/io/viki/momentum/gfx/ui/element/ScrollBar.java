@@ -243,6 +243,7 @@ public final class ScrollBar extends Element {
   @Override
   public boolean onAction(Action action) {
     if (action.equals(UIActions.CONFIRM)) {
+      if (dragging) return true;
       Canvas canvas = owningCanvas();
       if (canvas != null) {
         Rectangle area = absoluteBounds();
@@ -265,10 +266,31 @@ public final class ScrollBar extends Element {
   }
 
   @Override
+  public boolean handleDragStart(double x, double y) {
+    float coordinate = axis((float) x, (float) y);
+    Rectangle thumb = localThumb();
+    float start = orientation == Orientation.HORIZONTAL ? thumb.minX() : thumb.minY();
+    dragOffset = coordinate >= start && coordinate <= start + thumbLength()
+        ? coordinate - start : thumbLength() * 0.5F;
+    dragging = true;
+    updateFromPointer(coordinate - dragOffset);
+    return true;
+  }
+
+  @Override
+  public boolean handleDrag(double x, double y) {
+    if (!dragging) return false;
+    updateFromPointer(axis((float) x, (float) y) - dragOffset);
+    return true;
+  }
+
+  @Override
+  public void handleDragEnd() {
+    dragging = false;
+  }
+
+  @Override
   public boolean onMouseMove(float x, float y) {
-    if (dragging) {
-      updateFromPointer(axis(x, y) - dragOffset);
-    }
     return true;
   }
 

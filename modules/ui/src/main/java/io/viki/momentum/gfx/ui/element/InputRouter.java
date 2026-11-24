@@ -91,8 +91,6 @@ final class InputRouter implements AutoCloseable {
     if (view == null) {
       snapshot.mouse().onMove(inputX, inputY);
     }
-    float oldX = pointerX;
-    float oldY = pointerY;
     updatePointer(inputX, inputY);
     purgeDetachedReferences();
 
@@ -130,24 +128,34 @@ final class InputRouter implements AutoCloseable {
 
   void updatePointerButtons(InputSnapshot input) {
     var mouse = input.mouse();
-    if (mouse.isTransitioned(MouseButton.LEFT)) {
+    if (mouse.isTransitioned(MouseButton.LEFT) && mouse.isDown(MouseButton.LEFT)) {
+      endDrag();
       dragTarget = hoveredElement;
+      for (Element current = hoveredElement; current != null && current != canvas; current = current.parent()) {
+        Rectangle area = current.absoluteBounds();
+        if (current.handleDragStart(pointerX - area.minX(), pointerY - area.minY())) {
+          dragTarget = current;
+          break;
+        }
+      }
     }
     if (mouse.isReleased(MouseButton.LEFT) || !mouse.isDown(MouseButton.LEFT)) {
-      dragTarget = null;
+      endDrag();
     }
   }
 
   void updateDrag() {
     if (!snapshot.mouse().isDown(MouseButton.LEFT)) {
-      dragTarget = null;
+      endDrag();
       return;
     }
-    if (dragTarget == null || !canvas.isAttached(dragTarget)) {
-      return;
-    }
-    Rectangle area = dragTarget.absoluteBounds();
-    dragTarget.handleDrag(pointerX - area.minX(), pointerY - area.minY());
+    routeDrag();
+  }
+
+  private void endDrag() {
+    Element previous = dragTarget;
+    dragTarget = null;
+    if (previous != null) previous.handleDragEnd();
   }
 
   boolean dispatchAction(Action action, InputMapping inputs) {
@@ -202,8 +210,14 @@ final class InputRouter implements AutoCloseable {
   boolean dispatchDrag(double inputX, double inputY) {
     ensureOpen();
     dispatchMouseMove(inputX, inputY);
+    return routeDrag();
+  }
+
+  private boolean routeDrag() {
     Element target = dragTarget;
-    if (target == null || !canvas.isAttached(target)) {
+    if (target == null) return false;
+    if (!canvas.isAttached(target)) {
+      endDrag();
       return false;
     }
     float x = pointerX;
@@ -219,12 +233,12 @@ final class InputRouter implements AutoCloseable {
   }
 
   void clearPointerState() {
-    dragTarget = null;
+    endDrag();
     setHovered(null);
   }
 
   void clearAllInputState() {
-    dragTarget = null;
+    endDrag();
     setHovered(null);
     rootSnapshot.clearInputState();
   }
@@ -380,6 +394,9 @@ final class InputRouter implements AutoCloseable {
   }
 
   private void purgeDetachedReferences() {
+    if (dragTarget != null && !canvas.isAttached(dragTarget)) {
+      endDrag();
+    }
     if (hoveredElement != null && !canvas.isAttached(hoveredElement)) {
       setHovered(null);
     }

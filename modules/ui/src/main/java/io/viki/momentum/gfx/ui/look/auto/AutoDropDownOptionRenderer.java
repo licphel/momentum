@@ -54,7 +54,7 @@ public final class AutoDropDownOptionRenderer implements ElementRenderer {
 
   private static void drawOptionLabel(Graphics graphics, DropDown owner,
                                       DropDown.OptionPart option, Rectangle area) {
-    AutoRendererSupport.drawText(graphics, owner.options().get(option.index()),
+    graphics.drawText(owner.options().get(option.index()),
         area.minX() + AutoRendererSupport.PADDING, area.centralY(), AutoRendererSupport.LEFT_CENTER);
   }
 
