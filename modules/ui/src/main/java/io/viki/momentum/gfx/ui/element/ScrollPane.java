@@ -62,8 +62,8 @@ public final class ScrollPane extends Element {
     contentWidth = content.bounds().width();
     contentHeight = content.bounds().height();
     viewport = new Viewport(content);
-    horizontalBar = new ScrollBar(Rectangle.ZERO, ScrollBar.Orientation.HORIZONTAL);
-    verticalBar = new ScrollBar(Rectangle.ZERO, ScrollBar.Orientation.VERTICAL);
+    horizontalBar = new ScrollBar(Rectangle.ZERO, Orientation.HORIZONTAL);
+    verticalBar = new ScrollBar(Rectangle.ZERO, Orientation.VERTICAL);
     horizontalBar.setOnChanged(value -> positionContent());
     verticalBar.setOnChanged(value -> positionContent());
     // Keep the bars in the normal child layer so they stay inside their window's z-order.

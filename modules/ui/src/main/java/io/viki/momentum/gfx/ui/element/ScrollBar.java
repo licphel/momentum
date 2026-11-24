@@ -378,16 +378,4 @@ public final class ScrollBar extends Element {
   private float axisLength() {
     return orientation == Orientation.HORIZONTAL ? bounds().width() : bounds().height();
   }
-
-  /**
-   * Describes the axis along which a scrollbar moves.
-   *
-   * <p>The orientation also determines which pointer, wheel, and keyboard coordinates are used.
-   */
-  public enum Orientation {
-    /** Scrolls along the horizontal axis. */
-    HORIZONTAL,
-    /** Scrolls along the vertical axis. */
-    VERTICAL
-  }
 }

@@ -30,7 +30,7 @@ import io.viki.momentum.math.Vector3;
  * Immutable, thread-safe straight-line segment between two points.
  *
  * @param start the starting point
- * @param end the ending point
+ * @param end   the ending point
  */
 public record LineCurve(Vector3 start, Vector3 end) implements Curve {
   /**

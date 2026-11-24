@@ -27,21 +27,25 @@ package io.viki.momentum.math.curve;
 import io.viki.momentum.math.Vector3;
 
 /**
- * Immutable catenary curve with Z interpolated along the segment between its endpoints.
+ * Immutable, thread-safe hanging catenary. Y increases upwards; Z is interpolated.
+ * Vertical or coincident endpoints evaluate as a straight segment.
  *
- * @param vertex the lowest point of the catenary in the x/y plane
- * @param a the positive catenary constant
- * @param start the endpoint at the lower x bound
- * @param end the endpoint at the upper x bound
+ * @param vertex lowest point of the unbounded catenary
+ * @param a      positive catenary constant
+ * @param start  endpoint at the lower x bound
+ * @param end    endpoint at the upper x bound
  */
 public record CatenaryCurve(Vector3 vertex, float a, Vector3 start, Vector3 end) implements Curve {
+  private static final double VERTICAL_EPSILON = 1E-6;
+  private static final int SOLVER_ITERATIONS = 48;
+
   /**
    * Validates the catenary parameters.
    *
    * @param vertex the lowest point of the catenary in the x/y plane
-   * @param a the positive catenary constant
-   * @param start the endpoint at the lower x bound
-   * @param end the endpoint at the upper x bound
+   * @param a      the positive catenary constant
+   * @param start  the endpoint at the lower x bound
+   * @param end    the endpoint at the upper x bound
    */
   public CatenaryCurve {
     if (a <= 0) {
@@ -56,8 +60,8 @@ public record CatenaryCurve(Vector3 vertex, float a, Vector3 start, Vector3 end)
    * Creates a symmetric catenary through two points at equal height,
    * with the vertex sagging by {@code sag} below their midpoint.
    *
-   * @param p1 first endpoint
-   * @param p2 second endpoint
+   * @param p1  first endpoint
+   * @param p2  second endpoint
    * @param sag vertical drop from the line midpoint to the vertex; positive
    * @return a new catenary curve
    * @throws IllegalArgumentException if {@code sag} is not positive
@@ -68,55 +72,63 @@ public record CatenaryCurve(Vector3 vertex, float a, Vector3 start, Vector3 end)
     }
     Vector3 start = p1.x() <= p2.x() ? p1 : p2;
     Vector3 end = p1.x() <= p2.x() ? p2 : p1;
-    float midX = (p1.x() + p2.x()) * 0.5F;
-    float midY = (p1.y() + p2.y()) * 0.5F;
-    float midZ = (p1.z() + p2.z()) * 0.5F;
-    float halfSpan = Math.abs(p2.x() - p1.x()) * 0.5F;
-    Vector3 vertex = new Vector3(midX, midY + sag, midZ);
-    if (halfSpan < 1E-6F) {
-      return new CatenaryCurve(vertex, sag, start, end);
+    double span = (double) end.x() - start.x();
+    double midX = start.x() + span / 2;
+    double midY = ((double) start.y() + end.y()) / 2;
+    float midZ = (float) (((double) start.z() + end.z()) / 2);
+    if (span < VERTICAL_EPSILON) {
+      return new CatenaryCurve(new Vector3((float) midX, (float) midY, midZ), sag, start, end);
     }
-    return new CatenaryCurve(vertex, solveA(halfSpan, sag), start, end);
-  }
-
-  /**
-   * Numerically approximates the catenary constant for a symmetric segment.
-   */
-  private static float solveA(float halfSpan, float sag) {
-    float a = (halfSpan * halfSpan) / (2F * sag);
-    if (a < 1E-6F) {
-      a = 1E-6F;
+    double halfSpan = span / 2;
+    double halfRise = ((double) end.y() - start.y()) / 2;
+    // Solve in dimensionless u=halfSpan/a; bisection avoids unstable Newton steps.
+    double low = 0;
+    double high = Math.min(1, 2 * sag / Math.hypot(halfSpan, halfRise));
+    while (midpointSag(halfSpan, halfRise, high) < sag) {
+      high *= 2;
     }
-    for (int i = 0; i < 10; i++) {
-      float expTerm = (float) Math.exp(halfSpan / a);
-      float coshTerm = (expTerm + 1.0F / expTerm) * 0.5F;
-      float sinhTerm = (expTerm - 1.0F / expTerm) * 0.5F;
-      float f = a * coshTerm - a - sag;
-      float df = coshTerm - (halfSpan / a) * sinhTerm - 1.0F;
-      if (Math.abs(df) < 1E-10F) {
-        break;
-      }
-      float delta = f / df;
-      a -= delta;
-      if (Math.abs(delta) < 1E-6F) {
-        break;
+    for (int i = 0; i < SOLVER_ITERATIONS; i++) {
+      double u = (low + high) / 2;
+      if (midpointSag(halfSpan, halfRise, u) < sag) {
+        low = u;
+      } else {
+        high = u;
       }
     }
-    return a;
+    double u = (low + high) / 2;
+    double constant = halfSpan / u;
+    double slope = halfRise / (constant * Math.sinh(u));
+    double shift = Math.copySign(Math.log(Math.abs(slope) + Math.hypot(slope, 1)), slope);
+    double vertexX = midX - constant * shift;
+    double vertexY = start.y() - constant * (Math.cosh(shift - u) - 1);
+    return new CatenaryCurve(new Vector3((float) vertexX, (float) vertexY, midZ), (float) constant, start, end);
   }
 
-  /**
-   * Evaluates the catenary at parameter {@code t}.
-   *
-   * @param t the curve parameter in {@code [0, 1]}
-   * @return the point on the catenary
-   */
+  private static double midpointSag(double halfSpan, double halfRise, double u) {
+    return Math.hypot(halfSpan * Math.sinh(u) / u, halfRise) * Math.tanh(u / 2);
+  }
+
   @Override
   public Vector3 evaluate(float t) {
-    float x = start.x() + (end.x() - start.x()) * t;
-    float relX = (x - vertex.x()) / a;
-    float y = a * (float) Math.cosh(relX) + vertex.y() - a;
-    float z = start.z() + (end.z() - start.z()) * t;
-    return new Vector3(x, y, z);
+    if (t == 0) {
+      return start;
+    }
+    if (t == 1) {
+      return end;
+    }
+    double span = (double) end.x() - start.x();
+    double x = start.x() + span * t;
+    double y = start.y() + ((double) end.y() - start.y()) * t;
+    if (span >= VERTICAL_EPSILON) {
+      double left = ((double) start.x() - vertex.x()) / a;
+      double right = ((double) end.x() - vertex.x()) / a;
+      // Remove the endpoint chord to avoid vertical drift from float parameter rounding.
+      double leftHeight = Math.cosh(left);
+      double rightHeight = Math.cosh(right);
+      y += a * (Math.cosh(left + (right - left) * t)
+          - (leftHeight + (rightHeight - leftHeight) * t));
+    }
+    float z = (float) (start.z() + ((double) end.z() - start.z()) * t);
+    return new Vector3((float) x, (float) y, z);
   }
 }

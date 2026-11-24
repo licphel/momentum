@@ -119,7 +119,10 @@ final class InputRouter implements AutoCloseable {
   }
 
   @Nullable Element hoveredElement() {
-    return hoveredElement;
+    if (hoveredElement != null) {
+      return canvas.isEffectivelyVisible(hoveredElement) ? hoveredElement : null;
+    }
+    return null;
   }
 
   Vector2 pointerPosition() {
@@ -127,6 +130,7 @@ final class InputRouter implements AutoCloseable {
   }
 
   void updatePointerButtons(InputSnapshot input) {
+    purgeDetachedReferences();
     var mouse = input.mouse();
     if (mouse.isTransitioned(MouseButton.LEFT) && mouse.isDown(MouseButton.LEFT)) {
       endDrag();
@@ -160,12 +164,14 @@ final class InputRouter implements AutoCloseable {
 
   boolean dispatchAction(Action action, InputMapping inputs) {
     ensureOpen();
+    purgeDetachedReferences();
     Element target = hoveredElement != null ? hoveredElement : canvas.focusedElement();
     return dispatchAction(target, action, inputs);
   }
 
   boolean dispatchPointerAction(Action action, InputMapping inputs) {
     ensureOpen();
+    purgeDetachedReferences();
     return dispatchAction(hoveredElement, action, inputs);
   }
 
@@ -194,6 +200,7 @@ final class InputRouter implements AutoCloseable {
 
   boolean dispatchScroll(double deltaX, double deltaY) {
     ensureOpen();
+    purgeDetachedReferences();
     if (deltaX == 0.0 && deltaY == 0.0) {
       return false;
     }
@@ -216,7 +223,7 @@ final class InputRouter implements AutoCloseable {
   private boolean routeDrag() {
     Element target = dragTarget;
     if (target == null) return false;
-    if (!canvas.isAttached(target)) {
+    if (!canvas.isAttached(target) || !canvas.isEffectivelyVisible(target)) {
       endDrag();
       return false;
     }
@@ -329,7 +336,7 @@ final class InputRouter implements AutoCloseable {
   }
 
   private @Nullable Element routeMouseMoveContent(Element element, float x, float y) {
-    if (!element.containsLocal(x, y)) {
+    if (!element.visible() || !element.containsLocal(x, y)) {
       return null;
     }
     Element target = routeMouseMoveContent(element.children(), x, y);
@@ -352,6 +359,9 @@ final class InputRouter implements AutoCloseable {
   }
 
   private @Nullable Element routeMouseMoveParts(Element element, float x, float y) {
+    if (!element.visible()) {
+      return null;
+    }
     Element target = routeMouseMove(element.parts(), x, y);
     if (target != null) {
       return target;
@@ -394,10 +404,10 @@ final class InputRouter implements AutoCloseable {
   }
 
   private void purgeDetachedReferences() {
-    if (dragTarget != null && !canvas.isAttached(dragTarget)) {
+    if (dragTarget != null && (!canvas.isAttached(dragTarget) || !canvas.isEffectivelyVisible(dragTarget))) {
       endDrag();
     }
-    if (hoveredElement != null && !canvas.isAttached(hoveredElement)) {
+    if (hoveredElement != null && (!canvas.isAttached(hoveredElement) || !canvas.isEffectivelyVisible(hoveredElement))) {
       setHovered(null);
     }
   }

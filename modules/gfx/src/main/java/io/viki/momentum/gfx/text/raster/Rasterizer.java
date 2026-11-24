@@ -340,7 +340,7 @@ public final class Rasterizer {
 
     float[] charAdvances = buildCharAdvances(textLen, shapeGlyphs, literals);
 
-    List<LayoutRun> layoutRuns = buildLayoutRuns(mergedText, shapeGlyphs, charAdvances, literals);
+    List<LayoutRun> layoutRuns = buildLayoutRuns(mergedText, shapeGlyphs, charAdvances, literals, litCharOffset);
     if (layoutRuns.isEmpty()) {
       return empty();
     }
@@ -443,7 +443,7 @@ public final class Rasterizer {
   }
 
   private List<LayoutRun> buildLayoutRuns(String mergedText, ShapeGlyph[] glyphs, float[] charAdvances,
-                                          List<Literal> literals) {
+                                          List<Literal> literals, int[] literalOffsets) {
     int textLen = mergedText.length();
     int totalGlyphs = glyphs.length;
     List<LayoutRun> runs = new ArrayList<>();
@@ -457,11 +457,19 @@ public final class Rasterizer {
     float lineY = 0;
     int glyphCursor = 0;
     int lineCharStart = 0;
+    int literalCursor = 0;
 
     for (int li = 0; li < lineLimit; li++) {
       int breakChar = Math.min(breakPoints.get(li).charOffset(), textLen);
       boolean isHardBreak = breakPoints.get(li).hard();
 
+      // Newline glyphs belong to the preceding break, not the next line's font metrics.
+      while (glyphCursor < totalGlyphs && glyphs[glyphCursor].start() < lineCharStart) {
+        glyphCursor++;
+      }
+      while (literalCursor + 1 < literals.size() && literalOffsets[literalCursor + 1] <= lineCharStart) {
+        literalCursor++;
+      }
       int lineGlyphStart = glyphCursor;
       while (glyphCursor < totalGlyphs && glyphs[glyphCursor].start() < breakChar) {
         glyphCursor++;
@@ -493,13 +501,15 @@ public final class Rasterizer {
         maxDescender = Math.max(maxDescender, lh - asc);
       }
       lineHeight = Math.max(lineHeight, maxAscender + maxDescender);
-      if (lineHeight <= 0 && lineGlyphEnd > lineGlyphStart) {
-        Literal lit = literals.get(glyphs[lineGlyphStart].ownerIndex());
-        lineHeight = lit.format().font().size() * lineSpacing;
-        maxAscender = lit.format().font().font().metrics().ascender() * lit.format().font().size();
-      }
       if (lineHeight <= 0) {
-        lineHeight = 16 * lineSpacing;
+        // Empty lines still have a font and must share ordinary line/caret geometry.
+        FontInsta font = literals.get(literalCursor).format().font();
+        lineHeight = font.font().metrics().lineHeight() * font.size() * lineSpacing;
+        maxAscender = font.ascender();
+        if (lineHeight <= 0) {
+          lineHeight = font.size() * lineSpacing;
+        }
+        lineHeight = Math.max(lineHeight, maxAscender);
       }
 
       float lineTop = flipY ? lineY : lineY - lineHeight;

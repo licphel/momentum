@@ -47,6 +47,7 @@ public final class TextBoxContent implements ElementRenderer, TextBoxPresentatio
   private static final Color MUTED = new Color(0.70F, 0.73F, 0.78F, 0.70F);
   private static final Color SELECTION = new Color(0.2F, 0.45F, 0.85F, 0.55F);
   private final TextFormat format;
+  private final float padding;
 
   /**
    * Creates editor presentation using the supplied text style.
@@ -54,7 +55,12 @@ public final class TextBoxContent implements ElementRenderer, TextBoxPresentatio
    * @param format style used consistently for display, caret metrics, and pointer mapping
    */
   public TextBoxContent(TextFormat format) {
+    this(format, PADDING);
+  }
+
+  public TextBoxContent(TextFormat format, float padding) {
     this.format = format;
+    this.padding = padding;
   }
 
   private static float offsetFor(LayoutRun run, int index) {
@@ -103,20 +109,20 @@ public final class TextBoxContent implements ElementRenderer, TextBoxPresentatio
   public void render(Graphics graphics, TextBox textBox, Rectangle area) {
     // Build or reuse the actual and placeholder text layouts.
     TextFormat format = this.format;
-    float padding = PADDING;
+    float padding = this.padding;
     float contentWidth = layoutWidth(textBox, area.width(), padding);
     String value = textBox.text();
     boolean showingPlaceholder = value.isEmpty() && !textBox.focused();
     String rendered = showingPlaceholder ? textBox.placeholderForRender() : value;
     Color textColor = showingPlaceholder ? MUTED : FOREGROUND;
     TextFormat renderedFormat = format.tint(textColor);
-    TextBox.Layout actual = textBox.actualLayoutForRender(
+    Raster actual = textBox.actualLayoutForRender(
         value.isEmpty() ? format : renderedFormat, contentWidth);
-    TextBox.Layout display = rendered.equals(value) ? actual
+    Raster display = rendered.equals(value) ? actual
         : textBox.displayLayoutForRender(rendered, renderedFormat, contentWidth);
     // Update scroll content dimensions from the raster bounds.
-    updateContentSize(textBox, actual.raster(), padding);
-    if (textBox.enclosingScrollPaneForRender() == null) updateHorizontalScroll(textBox, actual.raster(), contentWidth);
+    updateContentSize(textBox, actual, padding);
+    if (textBox.enclosingScrollPaneForRender() == null) updateHorizontalScroll(textBox, actual, contentWidth);
     Rectangle contentArea = Rectangle.of(area.minX() - textBox.horizontalScroll(), area.minY(), area.width(), area.height());
 
     // Clip every text-box visual, including selection and caret, to its content area.
@@ -124,13 +130,13 @@ public final class TextBoxContent implements ElementRenderer, TextBoxPresentatio
     try {
       // Draw selection highlights before glyphs so text remains readable.
       if (!value.isEmpty()) {
-        drawSelection(graphics, textBox, contentArea, padding, actual.raster());
+        drawSelection(graphics, textBox, contentArea, padding, actual);
       }
       // Draw the cached text component at the content origin.
-      graphics.drawText(display.component(), contentArea.minX() + padding, contentArea.minY() + padding);
+      graphics.drawText(display, contentArea.minX() + padding, contentArea.minY() + padding);
       // Draw the insertion caret on top of the text when editing.
       if (textBox.focused() && textBox.editor().editable() && textBox.enabled()) {
-        drawCaret(graphics, textBox, contentArea, padding, actual.raster());
+        drawCaret(graphics, textBox, contentArea, padding, actual);
       }
     } finally {
       graphics.popScissor();
@@ -150,9 +156,8 @@ public final class TextBoxContent implements ElementRenderer, TextBoxPresentatio
       return 0;
     }
     TextFormat renderedFormat = this.format.tint(FOREGROUND);
-    float padding = PADDING;
-    Raster raster = textBox.actualLayoutForRender(renderedFormat,
-        layoutWidth(textBox, textBox.bounds().width(), padding)).raster();
+    float padding = this.padding;
+    Raster raster = textBox.actualLayoutForRender(renderedFormat, layoutWidth(textBox, textBox.bounds().width(), padding));
     LayoutRun[] runs = raster.runs();
     if (textBox.text().endsWith("\n") && runs.length > 0) {
       LayoutRun last = runs[runs.length - 1];
@@ -174,13 +179,12 @@ public final class TextBoxContent implements ElementRenderer, TextBoxPresentatio
    */
   public void scrollCursorIntoView(TextBox textBox) {
     ScrollPane scrollPane = textBox.enclosingScrollPaneForRender();
-    float padding = PADDING;
+    float padding = this.padding;
     float x = padding;
     float y = padding;
     float height = emptyLineHeight(textBox.bounds().height(), padding);
     TextFormat renderedFormat = this.format.tint(FOREGROUND);
-    Raster raster = textBox.actualLayoutForRender(renderedFormat,
-        layoutWidth(textBox, textBox.bounds().width(), padding)).raster();
+    Raster raster = textBox.actualLayoutForRender(renderedFormat, layoutWidth(textBox, textBox.bounds().width(), padding));
     updateContentSize(textBox, raster, padding);
     if (scrollPane == null) {
       updateHorizontalScroll(textBox, raster, layoutWidth(textBox, textBox.bounds().width(), padding));
@@ -199,7 +203,7 @@ public final class TextBoxContent implements ElementRenderer, TextBoxPresentatio
   }
 
   /** Keeps a caret visible and clamps obsolete offsets after deleting text or widening the viewport. */
-  public static float visibleCaretOffset(float current, float caret, float viewport, float contentWidth) {
+  static float visibleCaretOffset(float current, float caret, float viewport, float contentWidth) {
     float width = Math.max(1, viewport - 1);
     float target = current;
     if (caret < current) target = caret;

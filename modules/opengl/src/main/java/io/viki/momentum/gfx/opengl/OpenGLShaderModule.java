@@ -31,6 +31,7 @@ import io.viki.momentum.gfx.shader.ShaderModuleDesc;
 import io.viki.momentum.util.Handle;
 import io.viki.momentum.util.InternalApi;
 import org.jspecify.annotations.Nullable;
+import java.util.function.Consumer;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -55,22 +56,28 @@ public final class OpenGLShaderModule implements ShaderModule, Handle {
     this.desc = desc;
 
     ctx.submit(() -> {
-      String glsl;
+      try {
+        String glsl;
 
-      if (desc.language() == ShaderLanguage.GLSL) {
-        glsl = desc.code();
-      } else {
-        ByteBuffer spirv = ctx.getShaderCompiler().compile(desc.code(), desc.type());
-        glsl = spirvToGLSL(spirv);
-      }
+        if (desc.language() == ShaderLanguage.GLSL) {
+          glsl = desc.code();
+        } else {
+          ByteBuffer spirv = ctx.getShaderCompiler().compile(desc.code(), desc.type());
+          glsl = spirvToGLSL(spirv);
+        }
 
-      handle = glCreateShader(OpenGLUtils.shaderType(desc.type()));
-      glShaderSource(handle, glsl);
-      glCompileShader(handle);
+        handle = glCreateShader(OpenGLUtils.shaderType(desc.type()));
+        glShaderSource(handle, glsl);
+        glCompileShader(handle);
 
-      if (glGetShaderi(handle, GL_COMPILE_STATUS) == GL_FALSE) {
-        compilationError = glGetShaderInfoLog(handle);
-        glDeleteShader(handle);
+        if (glGetShaderi(handle, GL_COMPILE_STATUS) == GL_FALSE) {
+          compilationError = desc.type() + " shader compilation failed:\n" + glGetShaderInfoLog(handle);
+          glDeleteShader(handle);
+          handle = 0;
+        }
+      } catch (RuntimeException failure) {
+        compilationError = desc.type() + " shader compilation failed: " + failure;
+        if (handle != 0) glDeleteShader(handle);
         handle = 0;
       }
     });
@@ -130,9 +137,11 @@ public final class OpenGLShaderModule implements ShaderModule, Handle {
   }
 
   @Override
-  public @Nullable String checkCompilationError() {
-    return compilationError;
+  public void checkCompilationError(Consumer<String> onError) {
+    ctx.submit(() -> { if (compilationError != null) onError.accept(compilationError); });
   }
+
+  @Nullable String compilationError() { return compilationError; }
 
   @Override
   public void close() {

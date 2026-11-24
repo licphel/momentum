@@ -1,2 +1,4 @@
-@org.jspecify.annotations.NullMarked
+@NullMarked
 package io.viki.momentum.math.lookup;
+
+import org.jspecify.annotations.NullMarked;

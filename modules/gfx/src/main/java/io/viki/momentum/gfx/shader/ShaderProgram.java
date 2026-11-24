@@ -27,7 +27,7 @@ package io.viki.momentum.gfx.shader;
 import io.viki.momentum.gfx.Device;
 import io.viki.momentum.gfx.GraphicsException;
 import io.viki.momentum.gfx.pipe.PipelineDesc;
-import org.jspecify.annotations.Nullable;
+import java.util.function.Consumer;
 
 /**
  * A linked, immutable shader program ready for use in a graphics or compute pipeline.
@@ -49,8 +49,7 @@ public interface ShaderProgram extends AutoCloseable {
    * @param device the graphics device to create the program on
    * @param vert   the vertex shader source code
    * @param frag   the fragment shader source code
-   * @return a linked shader program
-   * @throws GraphicsException if compilation or linking fails
+   * @return a program whose creation may be queued; register an error callback to observe failures
    */
   static ShaderProgram load(Device device, String vert, String frag) {
     return load(device, vert, frag, ShaderLanguage.HLSL);
@@ -63,8 +62,7 @@ public interface ShaderProgram extends AutoCloseable {
    * @param vert   the vertex shader source code
    * @param frag   the fragment shader source code
    * @param lang   the source language of both shaders
-   * @return a linked shader program
-   * @throws GraphicsException if compilation or linking fails
+   * @return a program whose creation may be queued; register an error callback to observe failures
    */
   static ShaderProgram load(Device device, String vert, String frag, ShaderLanguage lang) {
     ShaderModule vertModule = device.getShaderModule(
@@ -82,11 +80,13 @@ public interface ShaderProgram extends AutoCloseable {
   ShaderModule[] modules();
 
   /**
-   * Returns the link error message, or {@code null} if linking succeeded.
+   * Reports module compilation or program link failure after queued creation completes.
+   * Successful creation does not invoke the callback. Each registration is checked once,
+   * including late registrations. OpenGL callbacks execute on its context thread, not the caller.
    *
-   * @return the linker info log on failure, or {@code null} on success
+   * @param onError receives the failing stage and driver/compiler diagnostic
    */
-  @Nullable String checkCompilationError();
+  void checkCompilationError(Consumer<String> onError);
 
   @Override
   void close();

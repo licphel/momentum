@@ -198,7 +198,7 @@ public class Canvas extends Element implements AutoCloseable {
    * @param element element whose ancestor chain is checked
    * @return {@code true} when the element is visible through the entire hierarchy
    */
-  private static boolean isEffectivelyVisible(Element element) {
+  static boolean isEffectivelyVisible(Element element) {
     @Nullable Element current = element;
     while (current != null) {
       if (!current.visible()) {
@@ -279,7 +279,7 @@ public class Canvas extends Element implements AutoCloseable {
    */
   private void routeMouseButton(InputSnapshot input, InputMapping inputs,
                                 TextInputService textInput, MouseButton button, Action action) {
-    if (!input.mouse().isTransitioned(button)) {
+    if (!input.mouse().isTransitioned(button) || !input.mouse().isDown(button)) {
       return;
     }
     if (button == MouseButton.LEFT && inputRouter.hoveredElement() instanceof TextBox text
@@ -643,6 +643,9 @@ public class Canvas extends Element implements AutoCloseable {
   }
 
   void focusNearest(@Nullable Element target) {
+    if (target != null && (!isAttached(target) || !isEffectivelyVisible(target))) {
+      return;
+    }
     Element candidate = target;
     while (candidate != null && !candidate.acceptsFocus()) {
       candidate = candidate.parent();

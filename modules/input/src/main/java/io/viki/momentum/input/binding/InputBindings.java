@@ -152,6 +152,7 @@ public final class InputBindings implements InputMapping {
 
   /**
    * Applies decoded settings to registered actions while retaining unmentioned defaults.
+   * Unknown actions are discarded; restoring settings does not register application actions.
    *
    * @param settings settings whose matching actions should replace their definitions
    */
@@ -159,8 +160,6 @@ public final class InputBindings implements InputMapping {
     settings.bindings.forEach((action, bound) -> {
       if (bindings.containsKey(action)) {
         rebind(action, bound.definitions.toArray(BindingDefinition[]::new));
-      } else {
-        bind(action, bound.definitions.toArray(BindingDefinition[]::new));
       }
     });
   }

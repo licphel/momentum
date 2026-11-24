@@ -387,7 +387,7 @@ public final class DropDown extends Element {
 
     private Popup() {
       super(Rectangle.ZERO);
-      scrollBar = new ScrollBar(Rectangle.ZERO, ScrollBar.Orientation.VERTICAL);
+      scrollBar = new ScrollBar(Rectangle.ZERO, Orientation.VERTICAL);
       // The popup keeps the dropdown focused while its scrollbar captures the drag.
       scrollBar.setFocusable(false);
       scrollBar.setOnChanged(value -> updateLayout());
@@ -538,6 +538,16 @@ public final class DropDown extends Element {
      */
     public boolean optionHovered() {
       return optionHovered;
+    }
+
+    @Override
+    public boolean onAction(Action action) {
+      if (enabled && expanded && action.equals(UIActions.CONFIRM)) {
+        setExpanded(false);
+        select(index, true);
+        return true;
+      }
+      return false;
     }
 
     @Override

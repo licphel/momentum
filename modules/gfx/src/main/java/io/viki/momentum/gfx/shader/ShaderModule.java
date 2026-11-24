@@ -24,7 +24,7 @@
 
 package io.viki.momentum.gfx.shader;
 
-import org.jspecify.annotations.Nullable;
+import java.util.function.Consumer;
 
 /**
  * A compiled shader module representing a single programmable stage of the graphics pipeline.
@@ -33,11 +33,11 @@ import org.jspecify.annotations.Nullable;
  * language) source code for one stage — vertex, fragment, geometry, or compute. Modules are linked together into a
  * {@link ShaderProgram} before they can be used in a render pipeline.
  *
- * <p>Once compiled, a module is immutable. Compilation errors are reported
- * as exceptions at creation time.
+ * <p>Creation may enqueue compilation. Register {@link #checkCompilationError(Consumer)}
+ * to receive the result on the backend execution thread rather than polling before completion.
  *
- * <p><b>Thread safety:</b> immutable after compilation — safe to read from
- * any thread.
+ * <p><b>Thread safety:</b> the descriptor is immutable. Register checks through the device's
+ * supported submission threads; callbacks run on its backend execution thread.
  *
  * @see ShaderModuleDesc
  * @see ShaderProgram
@@ -51,11 +51,13 @@ public interface ShaderModule extends AutoCloseable {
   ShaderModuleDesc desc();
 
   /**
-   * Returns the compilation error message, or {@code null} if compilation succeeded.
+   * Reports compilation failure after the queued compilation completes. Successful compilation
+   * does not invoke the callback. Each registration is checked once, including late registrations.
+   * OpenGL invokes callbacks on its context thread; marshal UI/world changes to their owner thread.
    *
-   * @return the info log on failure, or {@code null}
+   * @param onError receives stage information and the compiler log
    */
-  @Nullable String checkCompilationError();
+  void checkCompilationError(Consumer<String> onError);
 
   @Override
   void close();

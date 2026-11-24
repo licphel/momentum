@@ -36,7 +36,7 @@ import java.util.List;
  * cached; rendering must follow the owning-thread rules of the fonts, gradients, and inline
  * metadata referenced by the text.
  */
-public interface Text {
+public interface Text extends Rasterizable {
   /**
    * Invalidates cached rasters after a referenced font resource changes or is released.
    */

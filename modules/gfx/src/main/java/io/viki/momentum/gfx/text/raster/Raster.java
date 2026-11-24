@@ -26,6 +26,7 @@ package io.viki.momentum.gfx.text.raster;
 
 import com.ibm.icu.text.BreakIterator;
 import io.viki.momentum.gfx.text.Meta;
+import io.viki.momentum.gfx.text.Rasterizable;
 import io.viki.momentum.gfx.text.TextFormat;
 import io.viki.momentum.math.Vector2;
 import io.viki.momentum.math.shape.Rectangle;
@@ -51,7 +52,7 @@ import java.util.Locale;
  * @param mergedText    the concatenated source text
  */
 public record Raster(Entry[] entries, Stroke[] strokes, Rectangle bounds, float lastLineWidth, boolean flipY,
-                     LayoutRun[] runs, String mergedText) {
+                     LayoutRun[] runs, String mergedText) implements Rasterizable {
   private static int hitRun(LayoutRun run, float x) {
     LayoutGlyph[] glyphs = run.glyphs();
     if (glyphs.length == 0) {
@@ -204,6 +205,11 @@ public record Raster(Entry[] entries, Stroke[] strokes, Rectangle bounds, float 
       }
     }
     return null;
+  }
+
+  @Override
+  public Raster raster() {
+    return this;
   }
 
   /**

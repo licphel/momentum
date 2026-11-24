@@ -44,6 +44,8 @@ public final class OpenGLCache {
   final int[] textures = new int[32];
   final int[] samplers = new int[32];
   final int[] uniformBuffers = new int[32];
+  final int[] uniformOffsets = new int[32];
+  final int[] uniformSizes = new int[32];
   // Scissor / viewport
   final int[] scissorRect = new int[4];
   final int[] viewportRect = new int[4];
@@ -268,9 +270,13 @@ public final class OpenGLCache {
    * @param size   the byte size of the bound range
    */
   public void setUniformBuffer(int point, int id, int offset, int size) {
-    if (uniformBuffers[point] != id) {
+    if (uniformBuffers[point] != id || uniformOffsets[point] != offset || uniformSizes[point] != size) {
       glBindBufferRange(GL_UNIFORM_BUFFER, point, id, offset, size);
       uniformBuffers[point] = id;
+      uniformOffsets[point] = offset;
+      uniformSizes[point] = size;
+      // Indexed binds also change the generic binding used by glBufferData/glBufferSubData.
+      buffers[bufferIndex(GL_UNIFORM_BUFFER)] = id;
     }
   }
 

@@ -29,6 +29,7 @@ import io.viki.momentum.gfx.shader.ShaderProgram;
 import io.viki.momentum.util.Handle;
 import io.viki.momentum.util.InternalApi;
 import org.jspecify.annotations.Nullable;
+import java.util.function.Consumer;
 
 import static org.lwjgl.opengl.GL33.*;
 
@@ -47,13 +48,22 @@ public final class OpenGLShaderProgram implements ShaderProgram, Handle {
     this.modules = modules;
 
     ctx.submit(() -> {
+      for (ShaderModule module : modules) {
+        OpenGLShaderModule compiled = (OpenGLShaderModule) module;
+        if (compiled.handle == 0) {
+          String error = compiled.compilationError();
+          compilationError = "Program creation failed: " + (error == null
+              ? module.desc().type() + " shader has no compiled handle" : error);
+          return;
+        }
+      }
       handle = glCreateProgram();
       for (ShaderModule m : modules) {
         glAttachShader(handle, ((OpenGLShaderModule) m).handle);
       }
       glLinkProgram(handle);
       if (glGetProgrami(handle, GL_LINK_STATUS) == GL_FALSE) {
-        compilationError = glGetProgramInfoLog(handle);
+        compilationError = "Program link failed:\n" + glGetProgramInfoLog(handle);
         glDeleteProgram(handle);
         handle = 0;
         return;
@@ -71,7 +81,15 @@ public final class OpenGLShaderProgram implements ShaderProgram, Handle {
   }
 
   @Override
-  public @Nullable String checkCompilationError() {
+  public void checkCompilationError(Consumer<String> onError) {
+    ctx.submit(() -> {
+      if (compilationError != null) {
+        onError.accept(compilationError);
+      }
+    });
+  }
+
+  @Nullable String compilationError() {
     return compilationError;
   }
 

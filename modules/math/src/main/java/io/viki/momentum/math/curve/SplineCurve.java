@@ -54,7 +54,7 @@ public record SplineCurve(Vector3[] controlPoints) implements Curve {
    * @param p1 the segment start point
    * @param p2 the segment end point
    * @param p3 the point after the segment end
-   * @param s the local parameter in {@code [0, 1]}
+   * @param s  the local parameter in {@code [0, 1]}
    * @return the interpolated point
    */
   public static Vector3 catmullRom(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float s) {

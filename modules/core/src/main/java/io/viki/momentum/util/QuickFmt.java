@@ -37,7 +37,9 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Formats brace-delimited text with reusable compiled templates.
  *
- * <p>Each placeholder consumes one argument in order, exposed to its expression as {@code v}.
+ * <p>Indexed placeholders such as {@code {1}} or {@code {1: fixed(v, 2)}} select an argument
+ * explicitly, allowing translations to reorder/reuse it. Unindexed placeholders consume arguments
+ * in order independently of explicit indices. Expressions expose their selected argument as {@code v}.
  * Compiled templates are cached and can be reused concurrently. Formatting with no arguments
  * preserves placeholders as literal text while unescaping escaped braces.
  *
@@ -53,11 +55,12 @@ public final class QuickFmt {
   /**
    * Formats source text using the supplied arguments.
    *
-   * <p>Arguments are assigned to placeholders in order. Placeholders without a corresponding
+   * <p>Arguments are selected by zero-based index, or sequentially for unindexed placeholders.
+   * Placeholders without a corresponding
    * argument remain unchanged; additional arguments are ignored.
    *
    * @param source text containing literal text and optional placeholders
-   * @param args values assigned to placeholders
+   * @param args   values assigned to placeholders
    * @return formatted text, with expression evaluation failures rendered as {@code [Bad Expr]}
    * @throws IllegalArgumentException if a placeholder expression is invalid and arguments are supplied
    */
@@ -107,8 +110,28 @@ public final class QuickFmt {
         literal.setLength(0);
       }
       String expression = source.substring(i + 1, end).trim();
+      int selected = argument;
+      int digits = 0;
+      while (digits < expression.length() && expression.charAt(digits) >= '0' && expression.charAt(digits) <= '9') {
+        digits++;
+      }
+      int suffix = digits;
+      while (suffix < expression.length() && Character.isWhitespace(expression.charAt(suffix))) {
+        suffix++;
+      }
+      boolean indexed = digits > 0 && (suffix == expression.length() || expression.charAt(suffix) == ':');
+      if (indexed) {
+        try {
+          selected = Integer.parseInt(expression.substring(0, digits));
+        } catch (NumberFormatException exception) {
+          throw new IllegalArgumentException("Format argument index is too large in: " + source, exception);
+        }
+        expression = suffix == expression.length() ? "" : expression.substring(suffix + 1).trim();
+      } else {
+        argument++;
+      }
       try {
-        parts.add(new Part(source.substring(i, end + 1), argument++,
+        parts.add(new Part(source.substring(i, end + 1), selected,
             expression.isEmpty() ? null : Engine.INSTANCE.createExpression(expression)));
       } catch (JexlException exception) {
         throw new IllegalArgumentException("Invalid format expression in: " + source, exception);
@@ -125,7 +148,7 @@ public final class QuickFmt {
    * Finds the closing brace for an expression beginning at the supplied source index.
    *
    * @param source complete template source
-   * @param start index immediately after the opening brace
+   * @param start  index immediately after the opening brace
    * @return the matching closing-brace index, or {@code -1} if none exists
    */
   private static int expressionEnd(String source, int start) {
@@ -166,7 +189,8 @@ public final class QuickFmt {
     /**
      * Formats this template with the supplied arguments.
      *
-     * <p>Each placeholder consumes one argument in order. Missing arguments leave their
+     * <p>Indexed placeholders select an argument without advancing the sequential argument cursor.
+     * Unindexed placeholders consume one argument in order. Missing arguments leave their
      * placeholders unchanged, extra arguments are ignored, and expression evaluation failures
      * are rendered as {@code [Bad Expr]}.
      *
@@ -230,7 +254,7 @@ public final class QuickFmt {
     /**
      * Rejects writes because format arguments are read-only during evaluation.
      *
-     * @param name expression variable name
+     * @param name  expression variable name
      * @param value proposed value, which is not stored
      * @throws UnsupportedOperationException always, because the context is read-only
      */
@@ -266,7 +290,7 @@ public final class QuickFmt {
      * <p>Finite values are rounded using half-up rounding; non-finite values use their standard
      * floating-point text representation.
      *
-     * @param number value to format
+     * @param number    value to format
      * @param precision number of fractional digits, from zero through sixteen
      * @return the formatted number
      * @throws IllegalArgumentException if {@code precision} is outside the supported range

@@ -26,6 +26,7 @@ package io.viki.momentum.gfx.ui.look.auto;
 
 import io.viki.momentum.gfx.tint.Color;
 import io.viki.momentum.gfx.ui.element.Button;
+import io.viki.momentum.gfx.ui.element.ButtonState;
 import io.viki.momentum.gfx.ui.element.Element;
 import io.viki.momentum.gfx.ui.present.ElementRenderer;
 import io.viki.momentum.gfx.util.Alignment;
@@ -46,7 +47,7 @@ public final class AutoButtonRenderer implements ElementRenderer {
   }
 
   private static void drawSurface(Graphics graphics, Rectangle area, Button button,
-                                  Button.State state) {
+                                  ButtonState state) {
     Color fill = switch (state) {
       case IDLE -> button.focused() ? AutoRendererSupport.STATE_HOVER : AutoRendererSupport.CONTROL_SURFACE;
       case HOVERED -> AutoRendererSupport.STATE_HOVER;
@@ -57,11 +58,11 @@ public final class AutoButtonRenderer implements ElementRenderer {
   }
 
   private static void drawBorder(Graphics graphics, Rectangle area, Button button,
-                                 Button.State state) {
-    Color outline = state == Button.State.DISABLED
+                                 ButtonState state) {
+    Color outline = state == ButtonState.DISABLED
         ? new Color(AutoRendererSupport.OUTLINE, 0.35F)
         : button.focused() ? AutoRendererSupport.OUTLINE_FOCUS
-        : state == Button.State.HOVERED ? AutoRendererSupport.OUTLINE_HOVER
+        : state == ButtonState.HOVERED ? AutoRendererSupport.OUTLINE_HOVER
         : AutoRendererSupport.OUTLINE;
     AutoRendererSupport.drawBoundary(graphics, area, outline);
   }
@@ -80,7 +81,7 @@ public final class AutoButtonRenderer implements ElementRenderer {
   @Override
   public void render(Graphics graphics, Element raw, Rectangle area) {
     Button button = (Button) raw;
-    Button.State state = button.state();
+    ButtonState state = button.state();
     // Draw the button surface for its current interaction state.
     drawSurface(graphics, area, button, state);
     // Draw the button outline, including focused and disabled variants.

@@ -24,11 +24,11 @@
 
 package io.viki.momentum.gfx.util;
 
+import io.viki.momentum.gfx.text.Rasterizable;
 import io.viki.momentum.math.util.Mutil;
 
 import io.viki.momentum.gfx.math.TransformHandler;
 import io.viki.momentum.gfx.text.Icon;
-import io.viki.momentum.gfx.text.Text;
 import io.viki.momentum.gfx.text.TextShadow;
 import io.viki.momentum.gfx.text.raster.Glyph;
 import io.viki.momentum.gfx.text.raster.Raster;
@@ -45,8 +45,6 @@ import io.viki.momentum.math.shape.Poly;
 import io.viki.momentum.math.shape.Rectangle;
 import io.viki.momentum.math.util.FastTrigonometric;
 import org.jspecify.annotations.Nullable;
-
-import java.util.Objects;
 
 /**
  * A 2D vertex builder extending {@link VertexBuilder} with texture, shape, and text drawing.
@@ -874,7 +872,7 @@ public class VertexBuilder2D extends VertexBuilder {
    * @param y         the anchor Y coordinate in world units
    * @param alignment the alignment relative to the anchor point
    */
-  public void drawText(@Nullable Text text, float x, float y, Alignment alignment) {
+  public void drawText(@Nullable Rasterizable text, float x, float y, Alignment alignment) {
     if (text == null) {
       return;
     }
@@ -962,7 +960,7 @@ public class VertexBuilder2D extends VertexBuilder {
    * @param x    the anchor X coordinate in world units
    * @param y    the anchor Y coordinate in world units
    */
-  public void drawText(@Nullable Text text, float x, float y) {
+  public void drawText(@Nullable Rasterizable text, float x, float y) {
     drawText(text, x, y, Alignment.LEFT_UP);
   }
 
@@ -973,7 +971,7 @@ public class VertexBuilder2D extends VertexBuilder {
    * @param pos       the anchor position in world units
    * @param alignment the alignment relative to the anchor point
    */
-  public void drawText(@Nullable Text text, Vector2 pos, Alignment alignment) {
+  public void drawText(@Nullable Rasterizable text, Vector2 pos, Alignment alignment) {
     drawText(text, pos.x(), pos.y(), alignment);
   }
 
@@ -983,7 +981,7 @@ public class VertexBuilder2D extends VertexBuilder {
    * @param text the text blob to draw; does nothing if {@code null}
    * @param pos  the anchor position in world units
    */
-  public void drawText(@Nullable Text text, Vector2 pos) {
+  public void drawText(@Nullable Rasterizable text, Vector2 pos) {
     drawText(text, pos.x(), pos.y());
   }
 

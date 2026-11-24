@@ -59,11 +59,8 @@ public record TooltipLayout(Rectangle bounds, List<Line> lines, float paddingX, 
     float px = Math.min(settings.paddingX(), availableWidth / 2);
     float py = Math.min(settings.paddingY(), Math.max(0, canvas.height() - CANVAS_MARGIN * 2) / 2);
     float textWidth = Math.max(1, availableWidth - px * 2);
-    float naturalWidth = 0;
-    for (Text value : values) {
-      naturalWidth = Math.max(naturalWidth, value.raster().bounds().width());
-    }
-    textWidth = Math.max(1, Math.min(textWidth, naturalWidth));
+    // Ink bounds can be narrower than glyph advances. Only the available layout width
+    // may constrain wrapping; shrink the popup to the resulting ink bounds afterwards.
     List<Line> lines = new ArrayList<>(values.size());
     float width = 0, height = 0;
     for (Text value : values) {

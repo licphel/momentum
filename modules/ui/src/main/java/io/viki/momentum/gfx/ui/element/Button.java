@@ -40,7 +40,7 @@ import org.jspecify.annotations.Nullable;
  * completed activation. State is mutable and must be accessed from its owning UI thread.
  */
 public final class Button extends Element {
-  private State state = State.IDLE;
+  private ButtonState state = ButtonState.IDLE;
   private Text label = Literal.of("");
   private boolean enabled = true;
   private boolean hovered;
@@ -90,13 +90,13 @@ public final class Button extends Element {
   /**
    * Returns the interaction state currently exposed to the renderer.
    *
-   * <p>Disabled buttons report {@link State#DISABLED} even when their stored state was previously
+   * <p>Disabled buttons report {@link ButtonState#DISABLED} even when their stored state was previously
    * hovered or pressed.
    *
    * @return current logical button state
    */
-  public State state() {
-    return enabled ? state : State.DISABLED;
+  public ButtonState state() {
+    return enabled ? state : ButtonState.DISABLED;
   }
 
   /**
@@ -181,28 +181,12 @@ public final class Button extends Element {
   }
 
   private void refreshState() {
-    state = hovered ? State.HOVERED : State.IDLE;
+    state = hovered ? ButtonState.HOVERED : ButtonState.IDLE;
   }
 
   private void runClick(boolean clicked) {
     if (clicked && onClick != null) {
       onClick.run();
     }
-  }
-
-  /**
-   * Describes the interaction state used to select a button's visual treatment.
-   *
-   * <p>The state reflects the combination of enablement, pointer hover, and activation input.
-   */
-  public enum State {
-    /** The button is enabled and idle. */
-    IDLE,
-    /** The pointer is over the button. */
-    HOVERED,
-    /** An activation input is being held. */
-    PRESSED,
-    /** The button is disabled. */
-    DISABLED
   }
 }

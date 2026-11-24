@@ -38,8 +38,9 @@ import io.viki.momentum.input.Action;
 import io.viki.momentum.math.shape.Rectangle;
 import org.jspecify.annotations.Nullable;
 
-import java.util.function.Consumer;
+import java.util.Objects;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 
 /**
  * Provides an editable or read-only text control backed by {@link HeadlessTextEditor}.
@@ -52,8 +53,11 @@ public class TextBox extends Element {
   private final HeadlessTextEditor editor;
   private final float minimumContentWidth;
   private final float minimumContentHeight;
-  private @Nullable Layout actualLayout;
-  private @Nullable Layout displayLayout;
+  private float cachedWidth;
+  private String cachedContent = "";
+  private @Nullable TextFormat cachedFormat;
+  private @Nullable Raster actualLayout;
+  private @Nullable Raster displayLayout;
   private boolean enabled = true;
   private boolean focused;
   private boolean draggingSelection;
@@ -108,7 +112,7 @@ public class TextBox extends Element {
    * @param width  available content width
    * @return cached or newly built actual-text layout
    */
-  public Layout actualLayoutForRender(TextFormat format, float width) {
+  public Raster actualLayoutForRender(TextFormat format, float width) {
     return ensureLayout(actualLayout, text(), format, width, true);
   }
 
@@ -120,26 +124,42 @@ public class TextBox extends Element {
    * @param width  available content width
    * @return cached or newly built display layout
    */
-  public Layout displayLayoutForRender(String value, TextFormat format, float width) {
+  public Raster displayLayoutForRender(String value, TextFormat format, float width) {
     return ensureLayout(displayLayout, value, format, width, false);
   }
 
-  private Layout ensureLayout(@Nullable Layout cached, String value, TextFormat format,
+  /**
+   * Returns a matching cached layout or builds and stores a replacement layout.
+   *
+   * @param cached previously built layout, or {@code null} when no layout is cached
+   * @param value  source text represented by the layout
+   * @param format text style used by the layout
+   * @param width  available content width
+   * @param actual whether the actual-text formatter should be applied
+   * @return cached or newly built layout
+   */
+  private Raster ensureLayout(@Nullable Raster cached, String value, TextFormat format,
                               float width, boolean actual) {
     float layoutWidth = editor.wrapText() ? Math.max(1.0F, width) : Float.MAX_VALUE;
-    if (cached != null && cached.value().equals(value) && cached.format().equals(format)
-        && Float.compare(cached.width(), layoutWidth) == 0) {
+    if (cached != null && Objects.equals(cachedContent, value) && Objects.equals(cachedFormat, format)
+        && Float.compare(cachedWidth, layoutWidth) == 0) {
       return cached;
     }
-    Text component = new TextBuilder().append(actual ? textFormatter.apply(value, format) : Literal.of(value).with(format))
-        .maxWidth(layoutWidth).justify(editor.wrapText()).flipY(true).build();
-    Layout replacement = new Layout(value, format, layoutWidth, component, component.raster());
+    Text component = new TextBuilder().append(actual ? textFormatter.apply(value, format) :
+            Literal.of(value)
+                .with(format))
+        .maxWidth(layoutWidth)
+        .justify(editor.wrapText())
+        .flipY(true).build();
+    cachedContent = value;
+    cachedWidth = layoutWidth;
+    cachedFormat = format;
     if (actual) {
-      actualLayout = replacement;
+      actualLayout = component.raster();
     } else {
-      displayLayout = replacement;
+      displayLayout = component.raster();
     }
-    return replacement;
+    return component.raster();
   }
 
   private void invalidateLayout() {
@@ -147,14 +167,36 @@ public class TextBox extends Element {
     displayLayout = null;
   }
 
-  /** Formatter must preserve the exact source text and character order for hit testing. */
+  /**
+   * Sets the formatter used to create the renderable text for the editor value.
+   *
+   * <p>The formatter must preserve the exact source text and character order so hit testing can
+   * map rendered positions back to editor indices.
+   *
+   * @param formatter formatter receiving the source value and text style
+   */
   public void setTextFormatter(BiFunction<String, TextFormat, Text> formatter) {
     textFormatter = formatter;
     invalidateLayout();
   }
 
-  public float horizontalScroll() { return horizontalScroll; }
-  public void setHorizontalScroll(float offset) { horizontalScroll = Math.max(0, offset); }
+  /**
+   * Returns the current horizontal scroll offset.
+   *
+   * @return horizontal scroll offset in logical units
+   */
+  public float horizontalScroll() {
+    return horizontalScroll;
+  }
+
+  /**
+   * Sets the horizontal scroll offset.
+   *
+   * @param offset requested horizontal offset; negative values are treated as zero
+   */
+  public void setHorizontalScroll(float offset) {
+    horizontalScroll = Math.max(0, offset);
+  }
 
   /**
    * Returns the current editor text.
@@ -229,18 +271,32 @@ public class TextBox extends Element {
   }
 
   /**
-   * Replaces the complete text.
+   * Inserts text at the current caret, replacing any selected range.
    *
-   * @param text the replacement text
+   * <p>The editor normalizes line endings and applies its editability, multiline, and length rules.
+   *
+   * @param text text to insert
+   * @return {@code true} if any text was inserted
    */
   public boolean insertText(String text) {
     return editor.insertText(text);
   }
 
+  /**
+   * Deletes the selected range or the code point preceding the caret.
+   *
+   * @return {@code true} if the editor accepted the deletion
+   */
   public boolean deleteBackward() {
     return editor.deleteBackward();
   }
 
+  /**
+   * Replaces the complete editor text.
+   *
+   * @param value replacement text
+   * @throws IllegalArgumentException if the replacement exceeds the configured maximum length
+   */
   public void setText(String value) {
     editor.setText(value);
   }
@@ -646,20 +702,5 @@ public class TextBox extends Element {
     if (canvas != null) {
       canvas.copyToClipboard(editor.selectedText());
     }
-  }
-
-  /**
-   * Stores one cached text layout used by this text box.
-   *
-   * <p>The entry is immutable, while its text component belongs exclusively to this text box.
-   *
-   * @param value     source text represented by the layout
-   * @param format    style used to rasterize the source text
-   * @param width     effective line width used by the layout
-   * @param component rasterizable text component
-   * @param raster    rasterized representation of the component
-   */
-  public record Layout(String value, TextFormat format, float width, Text component,
-                       Raster raster) {
   }
 }

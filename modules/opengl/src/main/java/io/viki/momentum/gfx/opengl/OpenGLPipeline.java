@@ -27,6 +27,7 @@ package io.viki.momentum.gfx.opengl;
 
 import io.viki.momentum.gfx.pipe.*;
 import io.viki.momentum.util.InternalApi;
+import io.viki.momentum.gfx.GraphicsException;
 
 import static org.lwjgl.opengl.GL33.GL_BACK;
 import static org.lwjgl.opengl.GL33.GL_FRONT;
@@ -116,6 +117,10 @@ public final class OpenGLPipeline implements Pipeline {
    * @param cache the GL state cache (render-thread only)
    */
   public void apply(OpenGLCache cache) {
+    if (desc.shaderProgram() instanceof OpenGLShaderProgram program && program.handle == 0) {
+      String error = program.compilationError();
+      throw new GraphicsException(error == null ? "Cannot draw with an uncreated or closed shader program" : error);
+    }
     applyBlend(cache, desc.blend());
     applyDepth(cache, desc.depth());
     applyStencil(cache, desc.stencil());
