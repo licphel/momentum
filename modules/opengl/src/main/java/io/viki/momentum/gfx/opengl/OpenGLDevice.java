@@ -25,6 +25,8 @@
 package io.viki.momentum.gfx.opengl;
 
 import io.viki.momentum.gfx.Device;
+import io.viki.momentum.util.perf.Analysis;
+import io.viki.momentum.gfx.GraphicsDeviceInfo;
 import io.viki.momentum.gfx.GraphicsMetrics;
 import io.viki.momentum.gfx.buffer.BufferObject;
 import io.viki.momentum.gfx.buffer.BufferObjectDesc;
@@ -108,6 +110,12 @@ public final class OpenGLDevice implements Device {
   private long lastCheckErrorMs;
   private volatile @Nullable Callback debugCallback;
   private int debugErrors;
+  private volatile GraphicsDeviceInfo info = GraphicsDeviceInfo.UNKNOWN;
+
+  @Override
+  public GraphicsDeviceInfo info() {
+    return info;
+  }
 
   /**
    * Creates a new device.
@@ -173,6 +181,9 @@ public final class OpenGLDevice implements Device {
   private void initialize(Runnable bind) {
     bind.run();
     GL.createCapabilities();
+    info = new GraphicsDeviceInfo(Objects.requireNonNull(GL11.glGetString(GL11.GL_VENDOR)),
+        Objects.requireNonNull(GL11.glGetString(GL11.GL_RENDERER)),
+        Objects.requireNonNull(GL11.glGetString(GL11.GL_VERSION)));
     if (Objects.requireNonNull(view).isDebug()) installDebugCallback();
     FallbackFont.init(this);
   }
@@ -311,11 +322,7 @@ public final class OpenGLDevice implements Device {
     if (desc.isSwapchain()) {
       return swapchain;
     }
-    /*
-     * Extended options are not supported yet.
-     * TODO
-     */
-    return new OpenGLRenderTarget(this, desc.width(), desc.height());
+    return new OpenGLRenderTarget(this, desc);
   }
 
   @Override
@@ -358,7 +365,14 @@ public final class OpenGLDevice implements Device {
   }
 
   private void dispatchBatch(boolean closing) {
-    if (executionMode == ExecutionMode.DEDICATED_THREAD) available.acquireUninterruptibly();
+    if (executionMode == ExecutionMode.DEDICATED_THREAD) {
+      Analysis.start("gl.queue.wait");
+      try {
+        available.acquireUninterruptibly();
+      } finally {
+        Analysis.end("gl.queue.wait");
+      }
+    }
     if (terminated.isDone()) {
       available.release();
       throw new IllegalStateException("OpenGL context thread terminated", executionFailure);
@@ -381,22 +395,41 @@ public final class OpenGLDevice implements Device {
   }
 
   private void runBatch(ArrayDeque<Runnable> batch) {
+    Analysis.start("gl.batch");
+    try {
+      runTimedBatch(batch);
+    } finally {
+      Analysis.end("gl.batch");
+    }
+  }
+
+  private void runTimedBatch(ArrayDeque<Runnable> batch) {
     awaitFence();
     GraphicsMetrics.DeviceQueueSize.add(batch.size());
     executing = true;
     try {
-      Runnable task;
-      while ((task = batch.pollFirst()) != null) {
-        try {
-          task.run();
-        } catch (Exception failure) {
-          executionFailure = failure;
-          LOGGER.warn("OpenGL execution error", failure);
+      Analysis.start("gl.commands");
+      try {
+        Runnable task;
+        while ((task = batch.pollFirst()) != null) {
+          try {
+            task.run();
+          } catch (Exception failure) {
+            executionFailure = failure;
+            LOGGER.warn("OpenGL execution error", failure);
+          }
         }
+      } finally {
+        Analysis.end("gl.commands");
       }
-      // One fence and flush per sealed batch, never per command or upload.
-      frameFence = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-      GL11.glFlush();
+      // Keep the existing fence/flush order and frequency unchanged while profiling.
+      Analysis.start("gl.fence.insert_flush");
+      try {
+        frameFence = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        GL11.glFlush();
+      } finally {
+        Analysis.end("gl.fence.insert_flush");
+      }
     } finally {
       executing = false;
     }
@@ -404,6 +437,7 @@ public final class OpenGLDevice implements Device {
 
   private void awaitFence() {
     if (frameFence == 0) return;
+    Analysis.start("gl.fence.wait");
     try {
       int result;
       do {
@@ -413,8 +447,12 @@ public final class OpenGLDevice implements Device {
         }
       } while (result == GL32.GL_TIMEOUT_EXPIRED);
     } finally {
-      GL32.glDeleteSync(frameFence);
-      frameFence = 0;
+      try {
+        GL32.glDeleteSync(frameFence);
+        frameFence = 0;
+      } finally {
+        Analysis.end("gl.fence.wait");
+      }
     }
   }
 

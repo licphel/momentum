@@ -24,10 +24,11 @@
 
 package io.viki.momentum.logging;
 
+import io.viki.momentum.util.multithread.Parallel;
+
 import java.time.LocalDateTime;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * A {@link Logger} that formats on the calling thread but performs output I/O on a dedicated flusher thread.
@@ -43,21 +44,16 @@ import java.util.concurrent.TimeUnit;
  * <p>This class is thread-safe: any number of threads may log concurrently.
  */
 public final class AsyncLogger extends AbstractLogger {
-  /** Queue capacity before producers block; large enough that games never hit it. */
-  static final int QUEUE_CAPACITY = 8192;
   /** Sentinel enqueued by {@link #flush()}; never handed to outputs. */
   private static final LogRecord BARRIER = new LogRecord(Level.DEBUG, LocalDateTime.of(1970, 1, 1, 0, 0, 0),
       "flush-barrier", "", null, "");
-  private final BlockingQueue<LogRecord> queue;
-  private final Thread flusher;
+  private final Queue<LogRecord> queue;
   private volatile boolean closed;
+  private volatile boolean initialized;
 
   AsyncLogger(String name) {
     super(name);
-    this.queue = new LinkedBlockingQueue<>(QUEUE_CAPACITY);
-    this.flusher = new Thread(this::run, "momentum-logger-" + name());
-    this.flusher.setDaemon(true);
-    this.flusher.start();
+    this.queue = new ConcurrentLinkedQueue<>();
     Runtime.getRuntime().addShutdownHook(new Thread(this::close, "momentum-logger-" + name() + "-shutdown"));
   }
 
@@ -66,32 +62,17 @@ public final class AsyncLogger extends AbstractLogger {
     if (closed) {
       return;
     }
-    try {
-      queue.put(record);
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      // Fall back to direct write rather than dropping the record.
-      writeToOutputs(record);
+    queue.add(record);
+
+    if (!initialized) {
+      Parallel.registerScheduledTask(1000, drainRemaining());
+      initialized = true;
     }
   }
 
   @Override
   public void flush() {
-    // Drain at least everything queued before this call. The flusher flushes
-    // outputs after an empty poll, so enqueuing a barrier record and waiting
-    // for it to be written gives us the ordering guarantee we need.
-    try {
-      queue.put(BARRIER);
-      while (true) {
-        LogRecord head = queue.peek();
-        if (head == BARRIER || head == null) {
-          return;
-        }
-        TimeUnit.MILLISECONDS.sleep(1);
-      }
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-    }
+    drainRemaining().run();
   }
 
   @Override
@@ -100,44 +81,19 @@ public final class AsyncLogger extends AbstractLogger {
       return;
     }
     closed = true;
-    flusher.interrupt();
-    try {
-      flusher.join(2000);
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-    }
-    drainRemaining();
+    drainRemaining().run();
     closeOutputs();
   }
 
-  private void run() {
-    while (true) {
-      try {
-        LogRecord record = queue.poll(200, TimeUnit.MILLISECONDS);
-        if (record == null) {
-          continue;
+  private Runnable drainRemaining() {
+    return () -> {
+      LogRecord record;
+      while ((record = queue.poll()) != null) {
+        if (record != BARRIER) {
+          writeToOutputs(record);
         }
-        if (record == BARRIER) {
-          // Flush semantics: outputs flushed, barrier dropped.
-          flushOutputs();
-          continue;
-        }
-        writeToOutputs(record);
-      } catch (InterruptedException e) {
-        // closed or closing: fall through to drain whatever is left.
-        break;
       }
-    }
-    drainRemaining();
-  }
-
-  private void drainRemaining() {
-    LogRecord record;
-    while ((record = queue.poll()) != null) {
-      if (record != BARRIER) {
-        writeToOutputs(record);
-      }
-    }
-    flushOutputs();
+      flushOutputs();
+    };
   }
 }

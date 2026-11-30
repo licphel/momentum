@@ -23,6 +23,7 @@
  */
 
 package io.viki.momentum.network;
+import io.viki.momentum.logging.Log;
 
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.*;
@@ -163,6 +164,7 @@ public final class ClientConnection implements ConnectionHost {
       @Override
       protected void initChannel(Channel ch) {
         ChannelPipeline p = ch.pipeline();
+        p.addLast("traffic", new TrafficCounter());
         // Outbound traversal is tail→head, so the encoders must sit head-side of
         // the session handler: writes from sessionHandler pass packetEncoder
         // (Packet→bytes) then frameEncoder (prepend length) before the socket.
@@ -332,11 +334,13 @@ public final class ClientConnection implements ConnectionHost {
   private static class NettySession implements Connection {
     private final UUID id;
     private final Channel channel;
+    private final TrafficCounter traffic;
     private volatile long lastActivity;
 
     NettySession(UUID id, Channel channel) {
       this.id = id;
       this.channel = channel;
+      this.traffic = channel.pipeline().get(TrafficCounter.class);
       this.lastActivity = System.currentTimeMillis();
     }
 
@@ -372,6 +376,16 @@ public final class ClientConnection implements ConnectionHost {
         return ConnectionState.DISCONNECTING;
       }
       return ConnectionState.DISCONNECTED;
+    }
+
+    @Override
+    public long sentBytes() {
+      return traffic.sent();
+    }
+
+    @Override
+    public long receivedBytes() {
+      return traffic.received();
     }
 
     @Override
@@ -455,6 +469,7 @@ public final class ClientConnection implements ConnectionHost {
 
     @Override
     public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
+      Log.getLogger("ClientConnection").warnExc("Network pipeline failed for " + ctx.channel().remoteAddress(), cause);
       ctx.close();
     }
   }

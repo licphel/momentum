@@ -72,6 +72,7 @@ public class BatchedGraphics extends StatefulGraphics {
   private final Encoder encoder;
   private final Device device;
   private boolean begun;
+  private boolean passOpen;
 
   /**
    * Creates a new {@code BatchedGraphics} backed by the given device.
@@ -133,6 +134,7 @@ public class BatchedGraphics extends StatefulGraphics {
       }
 
       flush();
+      ensurePass();
 
       encoder.setViewport((int) viewport.minX(), (int) viewport.minY(), (int) viewport.width(), (int) viewport.height());
       encoder.setScissor(scissor.x(), scissor.y(), scissor.width(), scissor.height(), scissor.enable());
@@ -143,18 +145,17 @@ public class BatchedGraphics extends StatefulGraphics {
   /**
    * Submits pending vertex and index data to the GPU and executes the encoder.
    *
-   * <p>If no vertex data has been recorded and {@code force} is {@code false}, nothing is
-   * submitted. Otherwise the buffers are uploaded, the viewport, scissor, pipeline, and
-   * resource set are applied, and the render pass is restarted for the next batch.
+   * <p>Empty geometry never produces an upload or draw. A forced flush also submits
+   * pending pass commands, including clears and retained meshes.
    *
-   * @param force if {@code true}, submits even when no vertex data has been recorded
+   * @param force whether to submit pending pass commands without new vertex data
    */
   @Override
   public void flush(boolean force) {
-    if (!force && data.vertices().readableBytes() == 0) {
-      return;
-    }
     submitBatch();
+    if (force && passOpen) {
+      submitPass();
+    }
   }
 
   /**
@@ -180,7 +181,10 @@ public class BatchedGraphics extends StatefulGraphics {
     data.clear();
     currentPrimitive = null;
     currentTexture = null;
-    encoder.beginPass(pass);
+    if (pass.clearMask() != 0) {
+      encoder.beginPass(pass);
+      passOpen = true;
+    }
   }
 
   /**
@@ -193,9 +197,6 @@ public class BatchedGraphics extends StatefulGraphics {
       throw new IllegalStateException("Not begun");
     }
     flush(true);
-    encoder.endPass();
-    encoder.queuedExecute();
-    encoder.reset();
     begun = false;
   }
 
@@ -223,7 +224,7 @@ public class BatchedGraphics extends StatefulGraphics {
    * Uploads the recorded vertex and index data and issues a draw with the current render
    * state.
    *
-   * <p>Does nothing if no primitive has been selected or no camera is set.
+   * <p>Does nothing if no primitive or drawable geometry has been recorded.
    */
   private void submitBatch() {
       if (currentPrimitive == null) {
@@ -232,6 +233,9 @@ public class BatchedGraphics extends StatefulGraphics {
 
       int vc = data.vertexCount();
       int ic = data.indexCount();
+      if (vc == 0 || (currentPrimitive.isIndexed() && ic == 0)) {
+        return;
+      }
       int vr = data.vertices().readerIndex();
       int vw = data.vertices().writerIndex();
       int ir = data.indices().readerIndex();
@@ -248,6 +252,7 @@ public class BatchedGraphics extends StatefulGraphics {
         ibo.replace(ByteBuffer.wrap(rawI, ir, iw - ir));
       }
 
+      ensurePass();
       encoder.setViewport((int) viewport.minX(), (int) viewport.minY(),
           (int) viewport.width(), (int) viewport.height());
       encoder.setScissor(scissor.x(), scissor.y(), scissor.width(), scissor.height(), scissor.enable());
@@ -283,10 +288,22 @@ public class BatchedGraphics extends StatefulGraphics {
         encoder.draw(vc, 0);
       }
 
-      encoder.endPass();
-      encoder.queuedExecute();
-      encoder.reset();
+      submitPass();
+  }
+
+  private void ensurePass() {
+    if (!passOpen) {
       encoder.beginPass(new RenderPass.Builder().target(renderTarget).clearMask(0).build());
+      passOpen = true;
+    }
+  }
+
+  private void submitPass() {
+    encoder.endPass();
+    encoder.queuedExecute();
+    encoder.reset();
+    // Resume only when another draw needs the target, avoiding an empty trailing pass.
+    passOpen = false;
   }
 
   /**

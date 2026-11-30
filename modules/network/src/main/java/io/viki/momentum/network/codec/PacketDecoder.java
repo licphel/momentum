@@ -23,6 +23,7 @@
  */
 
 package io.viki.momentum.network.codec;
+import io.viki.momentum.logging.Log;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
@@ -71,10 +72,16 @@ public final class PacketDecoder extends ByteToMessageDecoder {
 
   @Override
   protected void decode(ChannelHandlerContext ctx, ByteBuf in, List<Object> out) {
-    if (compressionThreshold >= 0) {
-      decodeCompressed(ctx, in, out);
-    } else {
-      decodeRaw(in, out);
+    try {
+      if (compressionThreshold >= 0) {
+        decodeCompressed(ctx, in, out);
+      } else {
+        decodeRaw(in, out);
+      }
+    } catch (RuntimeException exception) {
+      Log.getLogger("PacketDecoder")
+          .warnExc("Failed to deserialize packet from " + ctx.channel().remoteAddress(), exception);
+      throw exception;
     }
   }
 

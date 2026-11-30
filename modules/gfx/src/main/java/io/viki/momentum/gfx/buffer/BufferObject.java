@@ -60,6 +60,54 @@ import java.nio.ByteBuffer;
  */
 public interface BufferObject extends AutoCloseable {
   /**
+   * Returns this buffer's lazily created CPU upload cache.
+   *
+   * <p>The same cache is returned until explicitly closed. Closing this buffer
+   * closes its cache, rejects further uploads, and lets accepted uploads finish
+   * before releasing their storage. Cache allocation does not allocate GPU storage.
+   *
+   * @return the cache owned exclusively by this buffer
+   * @throws IllegalStateException if this buffer is closed
+   */
+  BufferCache getOrCreateCache();
+
+  /**
+   * Replaces contents by transferring the cache's current write to the backend.
+   *
+   * <p>Flip the writable buffer before calling. Its remaining range becomes the
+   * new contents, with no CPU staging copy. After transfer, the caller must not
+   * access that buffer or any of its views. The cache can immediately begin a new
+   * write using other storage. Empty replacement discards previous contents too.
+   *
+   * @param cache this buffer's active cache, with one prepared write
+   * @throws IllegalArgumentException if the cache belongs to another buffer or was replaced
+   * @throws IllegalStateException if the buffer/cache is closed or no write is prepared
+   */
+  void replace(BufferCache cache);
+
+  /**
+   * Transfers the cache's remaining bytes into a region of this GPU buffer.
+   *
+   * <p>Ownership transfers as for {@link #replace(BufferCache)}. Empty updates
+   * consume and recycle the prepared write without issuing an upload. A backend
+   * submission failure after transfer also releases the storage; start a new write
+   * to retry. Validation failures before transfer leave the write with the caller.
+   *
+   * @param cache this buffer's active cache, with one prepared write
+   * @param offset nonnegative destination byte offset
+   */
+  void submit(BufferCache cache, int offset);
+
+  /**
+   * Transfers a prepared cache write to destination offset zero.
+   *
+   * @param cache this buffer's active cache, with one prepared write
+   */
+  default void submit(BufferCache cache) {
+    submit(cache, 0);
+  }
+
+  /**
    * Returns the immutable descriptor that was used to create this buffer.
    *
    * @return the buffer's type, frequency, and size hint
@@ -107,6 +155,9 @@ public interface BufferObject extends AutoCloseable {
    *
    * <p>Bytes beyond the supplied data become undefined, and the existing capacity
    * may be retained. The buffer position advances as the upload is consumed.
+   * The remaining bytes are captured before this method returns, so the caller
+   * can immediately reuse its memory. Use {@link #replace(BufferCache)} to transfer
+   * backend-owned storage without this snapshot copy.
    *
    * @param data the bytes that become the beginning of the buffer contents
    */
@@ -184,6 +235,10 @@ public interface BufferObject extends AutoCloseable {
    * returns {@code true}, the buffer is transparently reallocated.
    *
    * <p>Use {@link #replace(ByteBuffer)} when previous contents can be discarded.
+   *
+   * <p>The remaining bytes are captured before return, and the source position
+   * advances to its limit. The caller may immediately modify or release its memory.
+   * A cache overload instead transfers storage owned by this buffer.
    *
    * @param memory the bytes to upload.
    * @param offset byte offset within the buffer to start writing

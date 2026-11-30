@@ -24,6 +24,8 @@
 
 package io.viki.momentum.gfx.opengl;
 
+import io.viki.momentum.util.perf.Analysis;
+
 
 import io.viki.momentum.gfx.DirectBufferPool;
 import io.viki.momentum.gfx.io.ImageUtil;
@@ -333,6 +335,7 @@ public final class OpenGLTexture implements Texture, Handle {
 
     @Override
     public void run() {
+      Analysis.start("gl.upload.texture");
       try {
         texture.ctx.cache.setTexture(0, texture.target, texture.handle);
         int[] fmt = texture.format;
@@ -360,11 +363,20 @@ public final class OpenGLTexture implements Texture, Handle {
         try {
           texture.ctx.cache.setTexture(0, texture.target, 0);
         } finally {
-          DirectBufferPool.MEDIUM.release(bytes);
-          bytes = EMPTY_UPLOAD;
-          x = y = z = width = height = depth = 0;
-          replacement = false;
-          texture.uploads.release(this);
+          try {
+            Analysis.start("gl.staging.release");
+            try {
+              DirectBufferPool.MEDIUM.release(bytes);
+            } finally {
+              Analysis.end("gl.staging.release");
+            }
+            bytes = EMPTY_UPLOAD;
+            x = y = z = width = height = depth = 0;
+            replacement = false;
+            texture.uploads.release(this);
+          } finally {
+            Analysis.end("gl.upload.texture");
+          }
         }
       }
     }

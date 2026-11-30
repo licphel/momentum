@@ -24,6 +24,15 @@ public final class Loop {
   private static final long MAX_SLEEP_NANOS = 5_000_000L;
 
   private volatile boolean stopped;
+  private volatile int maxFps;
+
+  /** Changes the render cap for subsequent frames; zero is unlimited. Thread-safe. */
+  public void setMaxFps(int maxFps) {
+    if (maxFps < 0) {
+      throw new IllegalArgumentException("maxFps must not be negative");
+    }
+    this.maxFps = maxFps;
+  }
 
   private long tickCount;
   private boolean hasTicked;
@@ -73,6 +82,8 @@ public final class Loop {
     }
 
     double tickLength = 1_000_000_000.0 / maxTps;
+    setMaxFps(maxFps);
+    int previousMaxFps = maxFps;
     double frameLength = maxFps > 0 ? 1_000_000_000.0 / maxFps : 0.0;
 
     this.delta = 1.0 / maxTps;
@@ -140,7 +151,13 @@ public final class Loop {
       frameCounter++;
 
       // Frame rate limiting.
-      if (maxFps > 0) {
+      int frameLimit = this.maxFps;
+      if (frameLimit != previousMaxFps) {
+        previousMaxFps = frameLimit;
+        frameLength = frameLimit > 0 ? 1_000_000_000.0 / frameLimit : 0.0;
+        nextFrameNanos = System.nanoTime();
+      }
+      if (frameLimit > 0) {
         nextFrameNanos += frameLength;
         long now = System.nanoTime();
         double sleepNanos = nextFrameNanos - now;

@@ -97,4 +97,14 @@ public interface Connection {
    */
   long lastActivityTime();
 
+  /** Encoded transport bytes submitted since connection creation, including framing, excluding TCP/IP. */
+  default long sentBytes() {
+    return 0L;
+  }
+
+  /** Encoded transport bytes received since connection creation. In-process connections have no wire bytes. */
+  default long receivedBytes() {
+    return 0L;
+  }
+
 }

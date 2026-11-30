@@ -23,6 +23,7 @@
  */
 
 package io.viki.momentum.network.codec;
+import io.viki.momentum.logging.Log;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
@@ -68,6 +69,17 @@ public final class PacketEncoder extends MessageToByteEncoder<Packet> {
 
   @Override
   protected void encode(ChannelHandlerContext ctx, Packet msg, ByteBuf out) {
+    try {
+      encodePacket(ctx, msg, out);
+    } catch (RuntimeException exception) {
+      Log.getLogger("PacketEncoder")
+          .warnExc("Failed to serialize packet " + msg.getClass().getName()
+              + " to " + ctx.channel().remoteAddress(), exception);
+      throw exception;
+    }
+  }
+
+  private void encodePacket(ChannelHandlerContext ctx, Packet msg, ByteBuf out) {
     int packetId = PacketRegistry.id(msg.getClass());
     if (packetId < 0) {
       throw new IllegalArgumentException("Unregistered packet type: " + msg.getClass().getName());

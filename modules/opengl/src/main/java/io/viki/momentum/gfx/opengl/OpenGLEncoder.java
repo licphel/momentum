@@ -24,6 +24,8 @@
 
 package io.viki.momentum.gfx.opengl;
 
+import io.viki.momentum.util.perf.Analysis;
+
 
 import io.viki.momentum.gfx.GraphicsException;
 import io.viki.momentum.gfx.GraphicsMetrics;
@@ -137,6 +139,9 @@ public final class OpenGLEncoder implements Encoder {
    */
   @Override
   public void queuedExecute() {
+      if (pendingInts == 0) {
+        return;
+      }
       int ints = pendingInts;
       pendingInts = 0;
       int refStart = batchRefStart;
@@ -287,6 +292,9 @@ public final class OpenGLEncoder implements Encoder {
    */
   @Override
   public void draw(int vertexCount, int firstVertex) {
+    if (vertexCount == 0) {
+      return;
+    }
     opStart(OP_DRAW, 2);
     operand(vertexCount);
     operand(firstVertex);
@@ -302,6 +310,9 @@ public final class OpenGLEncoder implements Encoder {
    */
   @Override
   public void drawIndexed(int indexCount, int firstIndex) {
+    if (indexCount == 0) {
+      return;
+    }
     opStart(OP_DRAW_INDEXED, 2);
     operand(indexCount);
     operand(firstIndex);
@@ -309,6 +320,9 @@ public final class OpenGLEncoder implements Encoder {
 
   @Override
   public void drawInstanced(int vertexCount, int instanceCount, int firstVertex) {
+    if (vertexCount == 0 || instanceCount == 0) {
+      return;
+    }
     opStart(OP_DRAW_INSTANCED, 3);
     operand(vertexCount);
     operand(instanceCount);
@@ -317,6 +331,9 @@ public final class OpenGLEncoder implements Encoder {
 
   @Override
   public void drawIndexedInstanced(int indexCount, int instanceCount, int firstIndex) {
+    if (indexCount == 0 || instanceCount == 0) {
+      return;
+    }
     opStart(OP_DRAW_INDEXED_INSTANCED, 3);
     operand(indexCount);
     operand(instanceCount);
@@ -627,13 +644,18 @@ public final class OpenGLEncoder implements Encoder {
 
     @Override
     public void run() {
+      Analysis.start("gl.encoder.execute");
       try {
         encoder.executeBatch(intCount, references);
       } finally {
-        encoder.releaseResourceSnapshots(references);
-        references = EMPTY_REFERENCES;
-        intCount = 0;
-        encoder.batches.release(this);
+        try {
+          encoder.releaseResourceSnapshots(references);
+          references = EMPTY_REFERENCES;
+          intCount = 0;
+          encoder.batches.release(this);
+        } finally {
+          Analysis.end("gl.encoder.execute");
+        }
       }
     }
   }

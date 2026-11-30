@@ -27,6 +27,8 @@ package io.viki.momentum.gfx.opengl;
 import io.viki.momentum.gfx.DirectBufferPool;
 import io.viki.momentum.gfx.io.ImageUtil;
 import io.viki.momentum.gfx.pass.RenderTarget;
+import io.viki.momentum.gfx.pass.RenderTargetDesc;
+import io.viki.momentum.gfx.texture.TextureFormat;
 import io.viki.momentum.gfx.pipe.Scissor;
 import io.viki.momentum.gfx.texture.Texture;
 import io.viki.momentum.gfx.texture.TextureDesc;
@@ -40,8 +42,7 @@ import java.nio.ByteBuffer;
 import static org.lwjgl.opengl.GL33.*;
 
 /**
- * Off-screen render target backed by an OpenGL FBO with an RGBA8 color attachment and a depth24/stencil8 render
- * buffer.
+ * Single-color off-screen FBO with an optional depth/stencil attachment.
  *
  * <p>For the swapchain (screen), use {@link OpenGLSwapchain}.
  *
@@ -53,6 +54,8 @@ public final class OpenGLRenderTarget implements RenderTarget {
   private final OpenGLDevice ctx;
   private final int fboWidth;
   private final int fboHeight;
+  private final TextureFormat colorFormat;
+  private final int[] pixelFormat;
   private int handle;
   private int colorTex;
   private int depthRbo;
@@ -66,31 +69,58 @@ public final class OpenGLRenderTarget implements RenderTarget {
    * @throws RuntimeException if the FBO is incomplete after assembly
    */
   OpenGLRenderTarget(OpenGLDevice ctx, int width, int height) {
+    this(ctx, RenderTargetDesc.offscreen(width, height));
+  }
+
+  OpenGLRenderTarget(OpenGLDevice ctx, RenderTargetDesc desc) {
+    if (desc.samples() != 1 || desc.colorAttachments().length != 1) {
+      throw new UnsupportedOperationException("OpenGL render targets currently require one color attachment and samples=1");
+    }
     this.ctx = ctx;
-    this.fboWidth = width;
-    this.fboHeight = height;
+    this.fboWidth = desc.width();
+    this.fboHeight = desc.height();
+    this.colorFormat = desc.colorAttachments()[0];
+    this.pixelFormat = OpenGLUtils.textureFormat(colorFormat);
+    if (pixelFormat[1] == GL_DEPTH_COMPONENT || pixelFormat[1] == GL_DEPTH_STENCIL) {
+      throw new IllegalArgumentException("Color attachment cannot use depth format " + colorFormat);
+    }
+    if (desc.depthStencilAttachment() != null) {
+      int depthFormat = OpenGLUtils.textureFormat(desc.depthStencilAttachment())[1];
+      if (depthFormat != GL_DEPTH_COMPONENT && depthFormat != GL_DEPTH_STENCIL) {
+        throw new IllegalArgumentException("Depth attachment cannot use color format " + desc.depthStencilAttachment());
+      }
+    }
 
     ctx.submit(() -> {
       colorTex = glGenTextures();
       ctx.cache.setTexture(0, GL_TEXTURE_2D, colorTex);
-      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, (ByteBuffer) null);
+      glTexImage2D(GL_TEXTURE_2D, 0, pixelFormat[0], fboWidth, fboHeight, 0,
+          pixelFormat[1], pixelFormat[2], (ByteBuffer) null);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
       ctx.cache.setTexture(0, GL_TEXTURE_2D, 0);
 
-      depthRbo = glGenRenderbuffers();
-      glBindRenderbuffer(GL_RENDERBUFFER, depthRbo);
-      glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
-      glBindRenderbuffer(GL_RENDERBUFFER, 0);
+      if (desc.depthStencilAttachment() != null) {
+        depthRbo = glGenRenderbuffers();
+        glBindRenderbuffer(GL_RENDERBUFFER, depthRbo);
+        glRenderbufferStorage(GL_RENDERBUFFER,
+            OpenGLUtils.textureFormat(desc.depthStencilAttachment())[0], fboWidth, fboHeight);
+        glBindRenderbuffer(GL_RENDERBUFFER, 0);
+      }
 
       handle = glGenFramebuffers();
       ctx.cache.bindFramebuffer(GL_FRAMEBUFFER, handle);
       glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colorTex, 0);
-      glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depthRbo);
+      if (depthRbo != 0) {
+        int attachment = desc.depthStencilAttachment() == TextureFormat.DEPTH24_STENCIL8
+            ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT;
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, attachment, GL_RENDERBUFFER, depthRbo);
+      }
 
       int status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
       ctx.cache.bindFramebuffer(GL_FRAMEBUFFER, 0);
       if (status != GL_FRAMEBUFFER_COMPLETE) {
+        close();
         throw new RuntimeException("OpenGLRenderTarget: FBO incomplete, status=0x" + Integer.toHexString(status));
       }
     });
@@ -176,7 +206,7 @@ public final class OpenGLRenderTarget implements RenderTarget {
   public final class FboTexture implements Texture, Handle {
     @Override
     public TextureDesc desc() {
-      return new TextureDesc.Builder().width(fboWidth).height(fboHeight).build();
+      return new TextureDesc.Builder().width(fboWidth).height(fboHeight).format(colorFormat).build();
     }
 
     @Override
@@ -213,8 +243,8 @@ public final class OpenGLRenderTarget implements RenderTarget {
           // Same convention as OpenGLTexture.submit: API data is top-origin,
           // flip to GL row order and flip the destination Y. A full-target
           // upload (y=0, h=height) is unaffected.
-          glTexSubImage2D(GL_TEXTURE_2D, 0, x, fboHeight - y - h, w, h, GL_RGBA,
-              GL_UNSIGNED_BYTE, flipped);
+          glTexSubImage2D(GL_TEXTURE_2D, 0, x, fboHeight - y - h, w, h, pixelFormat[1],
+              pixelFormat[2], flipped);
         } finally {
           DirectBufferPool.LARGE.release(flipped);
         }
@@ -229,8 +259,8 @@ public final class OpenGLRenderTarget implements RenderTarget {
         OpenGLCache cache = ctx.cache;
         cache.setTexture(0, GL_TEXTURE_2D, colorTex);
         try {
-          glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, fboWidth, fboHeight, 0,
-              GL_RGBA, GL_UNSIGNED_BYTE, flipped);
+          glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, fboWidth, fboHeight,
+              pixelFormat[1], pixelFormat[2], flipped);
         } finally {
           DirectBufferPool.LARGE.release(flipped);
           cache.setTexture(0, GL_TEXTURE_2D, 0);

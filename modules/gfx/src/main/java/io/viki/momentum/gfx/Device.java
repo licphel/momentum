@@ -60,6 +60,15 @@ import io.viki.momentum.util.InternalApi;
  */
 public interface Device extends AutoCloseable {
   /**
+   * Returns the provider info of this device.
+   *
+   * @return the device info
+   */
+  default GraphicsDeviceInfo info() {
+    return GraphicsDeviceInfo.UNKNOWN;
+  }
+
+  /**
    * Loads this device onto the given view.
    *
    * <p>The device extracts the opaque native handle via {@link View#makeContext()}

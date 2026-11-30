@@ -47,6 +47,6 @@ public enum Level {
    * @return {@code true} if this level would be logged at the given threshold
    */
   public boolean covers(Level other) {
-    return ordinal() <= other.ordinal();
+    return ordinal() >= other.ordinal();
   }
 }

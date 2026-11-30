@@ -120,7 +120,7 @@ final class InputRouter implements AutoCloseable {
 
   @Nullable Element hoveredElement() {
     if (hoveredElement != null) {
-      return canvas.isEffectivelyVisible(hoveredElement) ? hoveredElement : null;
+      return Canvas.isEffectivelyVisible(hoveredElement) ? hoveredElement : null;
     }
     return null;
   }
@@ -223,7 +223,7 @@ final class InputRouter implements AutoCloseable {
   private boolean routeDrag() {
     Element target = dragTarget;
     if (target == null) return false;
-    if (!canvas.isAttached(target) || !canvas.isEffectivelyVisible(target)) {
+    if (!canvas.isAttached(target) || !Canvas.isEffectivelyVisible(target)) {
       endDrag();
       return false;
     }
@@ -404,10 +404,10 @@ final class InputRouter implements AutoCloseable {
   }
 
   private void purgeDetachedReferences() {
-    if (dragTarget != null && (!canvas.isAttached(dragTarget) || !canvas.isEffectivelyVisible(dragTarget))) {
+    if (dragTarget != null && (!canvas.isAttached(dragTarget) || !Canvas.isEffectivelyVisible(dragTarget))) {
       endDrag();
     }
-    if (hoveredElement != null && (!canvas.isAttached(hoveredElement) || !canvas.isEffectivelyVisible(hoveredElement))) {
+    if (hoveredElement != null && (!canvas.isAttached(hoveredElement) || !Canvas.isEffectivelyVisible(hoveredElement))) {
       setHovered(null);
     }
   }

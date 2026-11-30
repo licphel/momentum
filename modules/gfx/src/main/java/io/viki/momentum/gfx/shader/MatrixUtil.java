@@ -24,7 +24,7 @@
 
 package io.viki.momentum.gfx.shader;
 
-import io.viki.momentum.gfx.DirectBufferPool;
+import io.viki.momentum.gfx.buffer.BufferCache;
 import io.viki.momentum.gfx.buffer.BufferObject;
 import io.viki.momentum.math.Matrix4x4;
 
@@ -35,8 +35,8 @@ import java.nio.ByteBuffer;
  *
  * <p>This class provides efficient, zero-allocation methods for packing matrix data
  * into buffers suitable for upload to GPU memory (e.g., Uniform Buffer Objects).
- * It uses the small direct-buffer tier to eliminate temporary native allocations
- * during high-frequency rendering loops.
+ * Matrix uploads write directly into the owning GPU buffer's cache. Submission
+ * transfers those bytes; this helper neither keeps nor closes the borrowed memory.
  */
 public final class MatrixUtil {
   private MatrixUtil() {
@@ -49,10 +49,16 @@ public final class MatrixUtil {
    * @param ubo the target Uniform Buffer Object to receive the matrix data
    */
   public static void store(Matrix4x4 vpm, BufferObject ubo) {
-    ByteBuffer out = DirectBufferPool.SMALL.acquire(4 * 4 * Float.BYTES);
-    store(vpm, out);
-    ubo.replace(out.flip());
-    DirectBufferPool.SMALL.release(out);
+    BufferCache cache = ubo.getOrCreateCache();
+    ByteBuffer out = cache.beginWrite(4 * 4 * Float.BYTES);
+    try {
+      store(vpm, out);
+      out.flip();
+      ubo.replace(cache);
+    } catch (RuntimeException | Error failure) {
+      cache.cancelWrite();
+      throw failure;
+    }
   }
 
   /**

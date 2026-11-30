@@ -24,16 +24,14 @@
 
 package io.viki.momentum.gfx.opengl;
 
-
-import io.viki.momentum.gfx.DirectBufferPool;
 import io.viki.momentum.gfx.GraphicsMetrics;
+import io.viki.momentum.gfx.buffer.BufferCache;
 import io.viki.momentum.gfx.buffer.BufferFrequency;
 import io.viki.momentum.gfx.buffer.BufferObject;
 import io.viki.momentum.gfx.buffer.BufferObjectDesc;
 import io.viki.momentum.gfx.buffer.BufferUsage;
 import io.viki.momentum.util.Handle;
 import io.viki.momentum.util.InternalApi;
-import io.viki.momentum.util.Pool;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
@@ -57,22 +55,23 @@ import static org.lwjgl.opengl.GL33.*;
  *
  * <p><b>Thread safety:</b> creation, mutation ({@link #allocate}, {@link #submit}),
  * and {@link #close()} submit work to the render thread and are safe to call from any thread. Reads ({@link #desc()},
- * {@link #capacity()}) return values that may be stale if a pending submission has not yet executed.
+ * {@link #capacity()}) reflect executed work. A cache write sequence has one producer,
+ * coordinated with close. Submitted cache memory remains alive until the upload finishes.
  */
 @InternalApi
 public final class OpenGLBufferObject implements BufferObject, Handle {
-  private static final ByteBuffer EMPTY_UPLOAD = ByteBuffer.allocate(0);
   private final OpenGLDevice ctx;
   private final BufferObjectDesc desc;
   private final int target;
   private final int hint;
-  private final Pool<UploadCommand> uploads = new Pool<>();
+  private @Nullable OpenGLBufferCache uploadCache;
+  private boolean closed;
 
   /**
    * The active GL buffer handle (0 until the render thread creates it).
    */
   int handle = 0;
-  private int capacity = 0;
+  private volatile int capacity = 0;
 
   /**
    * Creates a new OpenGL buffer.
@@ -107,67 +106,135 @@ public final class OpenGLBufferObject implements BufferObject, Handle {
   }
 
   @Override
-  public void allocate(int cap, byte @Nullable [] data) {
+  public synchronized BufferCache getOrCreateCache() {
+    requireOpen();
+    if (uploadCache == null || uploadCache.isClosed()) {
+      uploadCache = new OpenGLBufferCache(this);
+    }
+    return uploadCache;
+  }
+
+  @Override
+  public synchronized void allocate(int cap, byte @Nullable [] data) {
+    requireOpen();
+    if (cap < 0) {
+      throw new IllegalArgumentException("Negative GPU buffer capacity: " + cap);
+    }
+    if (data != null && data.length == cap) {
+      // Capture initial bytes now, just like submit; callers may reuse their array immediately.
+      replace(ByteBuffer.wrap(data));
+      return;
+    }
     ctx.submit(() -> {
-      OpenGLCache cache = ctx.cache;
-      cache.bindBuffer(target, handle);
-      if (data != null && data.length == cap) {
-        ByteBuffer bb = DirectBufferPool.MEDIUM.acquire(cap);
-        try {
-          bb.put(data).flip();
-          glBufferData(target, bb, hint);
-          GraphicsMetrics.recordBufferUpload(cap);
-        } finally {
-          DirectBufferPool.MEDIUM.release(bb);
-        }
-      } else {
-        glBufferData(target, cap, hint);
-      }
+      ctx.cache.bindBuffer(target, handle);
+      glBufferData(target, cap, hint);
       capacity = cap;
     });
   }
 
   @Override
-  public void submit(ByteBuffer memory, int offset) {
-    queueUpload(memory, offset, false);
+  public synchronized void submit(ByteBuffer memory, int offset) {
+    queueCopy(memory, offset, false);
   }
 
   @Override
-  public void replace(ByteBuffer memory) {
-    queueUpload(memory, 0, true);
-  }
-
-  private void queueUpload(ByteBuffer memory, int offset, boolean replacement) {
-      /*
-       * Copy first since the memory is volatile.
-       * Users may pollute the memory after submission.
-       *
-       * P.S. This might influence the performance.
-       * However, this is essential, if we want a pure asynchronous submission.
-       */
-      int size = memory.remaining();
-      if (size == 0 && !replacement) {
-        return;
-      }
-      ByteBuffer bb = DirectBufferPool.MEDIUM.acquire(Math.max(1, size));
-      bb.put(memory).flip();
-
-      UploadCommand command = uploads.poll();
-      if (command == null) {
-        command = new UploadCommand(this);
-      }
-      command.bytes = bb;
-      command.offset = offset;
-      command.replacement = replacement;
-      ctx.submit(command);
+  public synchronized void replace(ByteBuffer memory) {
+    queueCopy(memory, 0, true);
   }
 
   @Override
-  public void close() {
+  public synchronized void submit(BufferCache cache, int offset) {
+    queueCache(cache, offset, false);
+  }
+
+  @Override
+  public synchronized void replace(BufferCache cache) {
+    queueCache(cache, 0, true);
+  }
+
+  private void queueCopy(ByteBuffer memory, int offset, boolean replacement) {
+    requireOpen();
+    checkOffset(offset);
+    if (!memory.hasRemaining() && !replacement) {
+      return;
+    }
+    OpenGLBufferCache cache = (OpenGLBufferCache) getOrCreateCache();
+    queueUpload(cache.copy(memory), offset, replacement);
+  }
+
+  private void queueCache(BufferCache cache, int offset, boolean replacement) {
+    requireOpen();
+    checkOffset(offset);
+    if (cache != uploadCache) {
+      throw new IllegalArgumentException("Upload cache must be the current cache of this GPU buffer");
+    }
+    OpenGLBufferUpload upload = ((OpenGLBufferCache) cache).take();
+    if (!upload.bytes.hasRemaining() && !replacement) {
+      upload.cache.release(upload);
+      return;
+    }
+    queueUpload(upload, offset, replacement);
+  }
+
+  private void queueUpload(OpenGLBufferUpload upload, int offset, boolean replacement) {
+    upload.offset = offset;
+    upload.replacement = replacement;
+    upload.executed = false;
+    try {
+      ctx.submit(upload);
+    } catch (RuntimeException | Error failure) {
+      // submit may execute inline on the GL thread. run already recycles in that case.
+      if (!upload.executed) {
+        upload.cache.release(upload);
+      }
+      throw failure;
+    }
+  }
+
+  private static void checkOffset(int offset) {
+    if (offset < 0) {
+      throw new IllegalArgumentException("Negative GPU buffer upload offset: " + offset);
+    }
+  }
+
+  private void requireOpen() {
+    if (closed) {
+      throw new IllegalStateException("GPU buffer is closed");
+    }
+  }
+
+  // GL-thread only. Cache bytes remain exclusively owned by the command through this call.
+  @SuppressWarnings("all") // Synchornized here
+  void upload(ByteBuffer bytes, int offset, boolean replacement) {
+    ctx.cache.bindBuffer(target, handle);
+    int size = bytes.remaining();
+    if (replacement) {
+      glBufferData(target, bytes, hint);
+      capacity = size;
+    } else {
+      int needed = Math.addExact(offset, size);
+      if (needed > capacity) {
+        capacity = (int) Math.max(needed, Math.min(Integer.MAX_VALUE, (long) capacity * 2));
+        glBufferData(target, capacity, hint);
+      }
+      glBufferSubData(target, offset, bytes);
+    }
+    GraphicsMetrics.recordBufferUpload(size);
+  }
+
+  @Override
+  public synchronized void close() {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    if (uploadCache != null) {
+      uploadCache.close();
+    }
+    // Prior commands still own their bytes. Queue deletion behind them, even though
+    // the cache is already closed to new writes and will free returns instead of retaining them.
     ctx.submit(() -> {
       if (handle != 0) {
-        // Drop VAOs referencing this buffer before the GL handle is freed,
-        // otherwise the handle could be recycled under a dangling VAO.
         ctx.vaos.invalidateBuffer(handle);
         glDeleteBuffers(handle);
         ctx.cache.invalidateBuffer(handle);
@@ -181,44 +248,4 @@ public final class OpenGLBufferObject implements BufferObject, Handle {
   public int handle(int slot) {
     return slot == 0 ? handle : target;
   }
-
-  private static final class UploadCommand implements Runnable {
-    private final OpenGLBufferObject buffer;
-    private ByteBuffer bytes = EMPTY_UPLOAD;
-    private int offset;
-    private boolean replacement;
-
-    private UploadCommand(OpenGLBufferObject buffer) {
-      this.buffer = buffer;
-    }
-
-    @Override
-    public void run() {
-      try {
-        buffer.ctx.cache.bindBuffer(buffer.target, buffer.handle);
-        if (replacement) {
-          int size = bytes.remaining();
-            glBufferData(buffer.target, bytes, buffer.hint);
-            buffer.capacity = size;
-          GraphicsMetrics.recordBufferUpload(size);
-          return;
-        }
-        int needed = offset + bytes.remaining();
-        if (needed > buffer.capacity) {
-          buffer.capacity = Math.max(needed, buffer.capacity * 2);
-            glBufferData(buffer.target, buffer.capacity, buffer.hint);
-        }
-        int uploadedBytes = bytes.remaining();
-          glBufferSubData(buffer.target, offset, bytes);
-        GraphicsMetrics.recordBufferUpload(uploadedBytes);
-      } finally {
-        DirectBufferPool.MEDIUM.release(bytes);
-        bytes = EMPTY_UPLOAD;
-        offset = 0;
-        replacement = false;
-        buffer.uploads.release(this);
-      }
-    }
-  }
-
 }
