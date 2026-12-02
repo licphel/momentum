@@ -41,7 +41,6 @@ public final class CustomButtonRenderer implements ElementRenderer {
     };
     graphics.draw(background, area);
     // Labels remain rich Text, preserving the font and styles chosen by the caller.
-    graphics.drawText(button.label(), Math.round(area.centralX()), Math.round(area.centralY()),
-        Alignment.CENTRAL);
+    button.drawLabel(graphics, area, Alignment.CENTRAL);
   }
 }

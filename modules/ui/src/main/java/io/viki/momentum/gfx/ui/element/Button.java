@@ -29,6 +29,8 @@ import io.viki.momentum.gfx.text.Text;
 import io.viki.momentum.gfx.ui.UIActions;
 import io.viki.momentum.gfx.ui.look.auto.AutoButtonRenderer;
 import io.viki.momentum.gfx.ui.present.ElementRenderer;
+import io.viki.momentum.gfx.util.Alignment;
+import io.viki.momentum.gfx.util.impl.Graphics;
 import io.viki.momentum.input.Action;
 import io.viki.momentum.math.shape.Rectangle;
 import org.jspecify.annotations.Nullable;
@@ -40,6 +42,7 @@ import org.jspecify.annotations.Nullable;
  * completed activation. State is mutable and must be accessed from its owning UI thread.
  */
 public final class Button extends Element {
+  private final ButtonLabelScroll labelScroll = new ButtonLabelScroll();
   private ButtonState state = ButtonState.IDLE;
   private Text label = Literal.of("");
   private boolean enabled = true;
@@ -85,6 +88,21 @@ public final class Button extends Element {
    */
   public void setLabel(Text value) {
     label = value;
+  }
+
+  /**
+   * Draws the rich label within a clipped content area on the owning UI thread. Labels that fit
+   * retain the requested alignment, and overflowing labels scroll from the leading edge to the
+   * trailing edge and back, pausing at both ends. Text or available-width changes restart the
+   * scroll. Backgrounds, icons and interaction bounds are unaffected. Custom skins should use
+   * this entry point for the same behavior as the built-in button skins.
+   *
+   * @param graphics  drawing graphics
+   * @param area      fit-in area
+   * @param alignment text alignment
+   */
+  public void drawLabel(Graphics graphics, Rectangle area, Alignment alignment) {
+    labelScroll.draw(graphics, label, area, alignment);
   }
 
   /**

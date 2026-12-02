@@ -159,7 +159,9 @@ final class InputRouter implements AutoCloseable {
   private void endDrag() {
     Element previous = dragTarget;
     dragTarget = null;
-    if (previous != null) previous.handleDragEnd();
+    if (previous != null) {
+      previous.handleDragEnd();
+    }
   }
 
   boolean dispatchAction(Action action, InputMapping inputs) {
@@ -222,7 +224,9 @@ final class InputRouter implements AutoCloseable {
 
   private boolean routeDrag() {
     Element target = dragTarget;
-    if (target == null) return false;
+    if (target == null) {
+      return false;
+    }
     if (!canvas.isAttached(target) || !Canvas.isEffectivelyVisible(target)) {
       endDrag();
       return false;

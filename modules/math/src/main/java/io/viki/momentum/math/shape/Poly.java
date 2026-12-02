@@ -30,6 +30,7 @@ import io.viki.momentum.math.Vector2d;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Immutable two-dimensional polygon represented as one or more convex parts.
@@ -620,6 +621,52 @@ public final class Poly implements Shape<Poly> {
       converted[component] = Polyd.of(vertices);
     }
     return Polyd.of(converted);
+  }
+
+  /**
+   * Compares corresponding convex parts and ordered vertices using an absolute
+   * coordinate tolerance of 1e-6. Different decompositions or vertex orders remain unequal.
+   * Approximate equality is not transitive; do not use it as a strict key equivalence.
+   *
+   * @param object polygon of the same precision, or another value
+   * @return whether all corresponding coordinates are within the tolerance
+   */
+  @Override
+  public boolean equals(@Nullable Object object) {
+    if (this == object) {
+      return true;
+    }
+    if (!(object instanceof Poly other) || parts.length != other.parts.length) {
+      return false;
+    }
+    for (int p = 0; p < parts.length; p++) {
+      var first = parts[p].coordinates;
+      var second = other.parts[p].coordinates;
+      if (first.length != second.length) {
+        return false;
+      }
+      for (int i = 0; i < first.length; i++) {
+        if (!(Math.abs(first[i] - second[i]) <= GEOMETRY_EPSILON)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Hashes topology only so coordinate differences accepted by {@link #equals(Object)}
+   * never produce different hashes. Unrelated polygons with the same topology collide.
+   *
+   * @return hash of the ordered component vertex counts
+   */
+  @Override
+  public int hashCode() {
+    int hash = 1;
+    for (ConvexPart part : parts) {
+      hash = 31 * hash + part.vertexCount();
+    }
+    return hash;
   }
 
   private ConvexPart part(int convexIndex) {

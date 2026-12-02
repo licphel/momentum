@@ -25,8 +25,8 @@
 package io.viki.momentum.gfx.shader;
 
 import io.viki.momentum.gfx.Device;
-import io.viki.momentum.gfx.GraphicsException;
 import io.viki.momentum.gfx.pipe.PipelineDesc;
+
 import java.util.function.Consumer;
 
 /**

@@ -62,7 +62,7 @@ public class Canvas extends Element implements AutoCloseable {
   private boolean closed;
   private @Nullable TextBox platformReturnFocus;
   private @Nullable TextBox pointerSelectingText;
-  private TextInputService platformKeyboard = TextInputService.NONE;
+  private final TextInputService platformKeyboard = TextInputService.NONE;
 
   /**
    * Creates a canvas using the process-wide renderer dispatcher.
@@ -236,8 +236,8 @@ public class Canvas extends Element implements AutoCloseable {
   /**
    * Routes physical pointer input and keyboard editing actions for focused text controls.
    *
-   * @param inputs logical actions used for keyboard and pointer routing
-   * @param input current physical input snapshot
+   * @param inputs    logical actions used for keyboard and pointer routing
+   * @param input     current physical input snapshot
    * @param textInput platform text input service to use for editable controls
    * @return {@code true} when a focused action was canceled
    * @throws IllegalStateException if the canvas has been closed
@@ -271,11 +271,11 @@ public class Canvas extends Element implements AutoCloseable {
   /**
    * Routes one physical mouse-button transition to text editing or the element tree.
    *
-   * @param input current physical input snapshot
-   * @param inputs logical action mapping
+   * @param input     current physical input snapshot
+   * @param inputs    logical action mapping
    * @param textInput platform text input service
-   * @param button physical button being routed
-   * @param action logical action associated with the button
+   * @param button    physical button being routed
+   * @param action    logical action associated with the button
    */
   private void routeMouseButton(InputSnapshot input, InputMapping inputs,
                                 TextInputService textInput, MouseButton button, Action action) {
@@ -306,8 +306,9 @@ public class Canvas extends Element implements AutoCloseable {
     Element focus = focusedElement();
     if (focus instanceof TextView view && view.selectable()) {
       for (Action action : TEXT_SELECTION_ACTIONS) {
-        if (inputs.of(action).transitionedOrRepeated())
+        if (inputs.of(action).transitionedOrRepeated()) {
           inputRouter.dispatchFocusedAction(action, inputs);
+        }
       }
       return false;
     }

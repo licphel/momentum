@@ -157,6 +157,13 @@ public final class DpiContext implements AutoCloseable {
     resolution.resize(view.getWidth(), view.getHeight());
   }
 
+  private static void validateSize(float width, float height, String name) {
+    if (!Float.isFinite(width) || !Float.isFinite(height) || width <= 0.0F || height <= 0.0F) {
+      throw new IllegalArgumentException(name + " size must be finite and positive: "
+          + width + "x" + height);
+    }
+  }
+
   /** Replaces the scaling policy while retaining this context and its input mapping. */
   public void setResolution(Resolution resolution) {
     ensureOpen();
@@ -164,13 +171,8 @@ public final class DpiContext implements AutoCloseable {
     this.resolution = resolution;
   }
 
-  public boolean isClosed() { return closed; }
-
-  private static void validateSize(float width, float height, String name) {
-    if (!Float.isFinite(width) || !Float.isFinite(height) || width <= 0.0F || height <= 0.0F) {
-      throw new IllegalArgumentException(name + " size must be finite and positive: "
-          + width + "x" + height);
-    }
+  public boolean isClosed() {
+    return closed;
   }
 
   /**

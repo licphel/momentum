@@ -122,7 +122,7 @@ public final class TextView extends Element {
    * Selects a UTF-16 range in the displayed text.
    *
    * @param start anchor index
-   * @param end active end index
+   * @param end   active end index
    * @throws IndexOutOfBoundsException if either index is outside the text
    */
   public void select(int start, int end) {
@@ -207,7 +207,7 @@ public final class TextView extends Element {
    * Draws the current selection before the text at the layout origin and width.
    *
    * @param graphics graphics context receiving the selection highlight
-   * @param area rendering area whose origin and width match the text layout
+   * @param area     rendering area whose origin and width match the text layout
    */
   public void drawSelection(Graphics graphics, Rectangle area) {
     if (!selectable || anchor == cursor) {

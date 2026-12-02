@@ -67,10 +67,6 @@ public final class AutoButtonRenderer implements ElementRenderer {
     AutoRendererSupport.drawBoundary(graphics, area, outline);
   }
 
-  private static void drawLabel(Graphics graphics, Button button, Rectangle area) {
-    graphics.drawText(button.label(), area.centralX(), area.centralY(), Alignment.CENTRAL);
-  }
-
   /**
    * Draws a button using the state encoded by the supplied widget.
    *
@@ -87,6 +83,6 @@ public final class AutoButtonRenderer implements ElementRenderer {
     // Draw the button outline, including focused and disabled variants.
     drawBorder(graphics, area, button, state);
     // Draw the button label centered inside the control.
-    drawLabel(graphics, button, area);
+    button.drawLabel(graphics, area, Alignment.CENTRAL);
   }
 }

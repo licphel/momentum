@@ -243,7 +243,9 @@ public final class ScrollBar extends Element {
   @Override
   public boolean onAction(Action action) {
     if (action.equals(UIActions.CONFIRM)) {
-      if (dragging) return true;
+      if (dragging) {
+        return true;
+      }
       Canvas canvas = owningCanvas();
       if (canvas != null) {
         Rectangle area = absoluteBounds();
@@ -266,6 +268,21 @@ public final class ScrollBar extends Element {
   }
 
   @Override
+  public boolean onMouseMove(float x, float y) {
+    return true;
+  }
+
+  @Override
+  public boolean handleScroll(double deltaX, double deltaY) {
+    double delta = orientation == Orientation.VERTICAL ? deltaY : deltaX;
+    if (delta == 0.0) {
+      return false;
+    }
+    updateValue(value - delta * step, true);
+    return true;
+  }
+
+  @Override
   public boolean handleDragStart(double x, double y) {
     float coordinate = axis((float) x, (float) y);
     Rectangle thumb = localThumb();
@@ -278,29 +295,16 @@ public final class ScrollBar extends Element {
   }
 
   @Override
-  public boolean handleDrag(double x, double y) {
-    if (!dragging) return false;
-    updateFromPointer(axis((float) x, (float) y) - dragOffset);
-    return true;
-  }
-
-  @Override
   public void handleDragEnd() {
     dragging = false;
   }
 
   @Override
-  public boolean onMouseMove(float x, float y) {
-    return true;
-  }
-
-  @Override
-  public boolean handleScroll(double deltaX, double deltaY) {
-    double delta = orientation == Orientation.VERTICAL ? deltaY : deltaX;
-    if (delta == 0.0) {
+  public boolean handleDrag(double x, double y) {
+    if (!dragging) {
       return false;
     }
-    updateValue(value - delta * step, true);
+    updateFromPointer(axis((float) x, (float) y) - dragOffset);
     return true;
   }
 
