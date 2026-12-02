@@ -25,19 +25,9 @@ public final class Loop {
 
   private volatile boolean stopped;
   private volatile int maxFps;
-
-  /** Changes the render cap for subsequent frames; zero is unlimited. Thread-safe. */
-  public void setMaxFps(int maxFps) {
-    if (maxFps < 0) {
-      throw new IllegalArgumentException("maxFps must not be negative");
-    }
-    this.maxFps = maxFps;
-  }
-
   private long tickCount;
   private boolean hasTicked;
   private boolean runningSlowly;
-
   private double delta;
   private double renderDelta;
   private double partialTicks;
@@ -46,6 +36,26 @@ public final class Loop {
   private double realFrameTime;
   private volatile int currentFps;
   private volatile int currentTps;
+
+  /**
+   * Linear interpolation between {@code a} and {@code b} by {@code t}.
+   *
+   * @param a the value at {@code t = 0}
+   * @param b the value at {@code t = 1}
+   * @param t the interpolation factor
+   * @return {@code a + (b - a) * t}
+   */
+  public static double lerp(double a, double b, double t) {
+    return a + (b - a) * t;
+  }
+
+  /** Changes the render cap for subsequent frames; zero is unlimited. Thread-safe. */
+  public void setMaxFps(int maxFps) {
+    if (maxFps < 0) {
+      throw new IllegalArgumentException("maxFps must not be negative");
+    }
+    this.maxFps = maxFps;
+  }
 
   /**
    * Runs the main loop until {@link #stop()} is called, with no frame rate limit.
@@ -332,18 +342,6 @@ public final class Loop {
    */
   public int tps() {
     return currentTps;
-  }
-
-  /**
-   * Linear interpolation between {@code a} and {@code b} by {@code t}.
-   *
-   * @param a the value at {@code t = 0}
-   * @param b the value at {@code t = 1}
-   * @param t the interpolation factor
-   * @return {@code a + (b - a) * t}
-   */
-  public static double lerp(double a, double b, double t) {
-    return a + (b - a) * t;
   }
 
   /**

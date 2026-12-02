@@ -100,10 +100,9 @@ public final class Parallel {
    * their owner must stop and join them. Never use this for ordinary background tasks.
    *
    * @param prefix thread name prefix
-   * <p>Java 17 has no virtual-thread API, so this factory creates named daemon platform threads.
-   * Ordinary work should still use {@link #cpu()} or {@link #io()} so that the process-wide
-   * budget remains bounded.
-   *
+   *               <p>Java 17 has no virtual-thread API, so this factory creates named daemon platform threads.
+   *               Ordinary work should still use {@link #cpu()} or {@link #io()} so that the process-wide
+   *               budget remains bounded.
    * @return a thread factory
    */
   public static ThreadFactory threadFactory(String prefix) {

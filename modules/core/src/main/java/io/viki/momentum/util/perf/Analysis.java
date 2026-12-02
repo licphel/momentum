@@ -66,10 +66,10 @@ public final class Analysis implements AutoCloseable {
   private final Path output;
   private final long origin = System.nanoTime();
   private final List<ThreadState> threads = new ArrayList<>();
-  private final ThreadLocal<ThreadState> local = ThreadLocal.withInitial(this::registerThread);
   private final AtomicInteger samples = new AtomicInteger();
   private final AtomicLong nextSpan = new AtomicLong();
   private volatile boolean closed;
+  private final ThreadLocal<ThreadState> local = ThreadLocal.withInitial(this::registerThread);
 
   private Analysis(Path output) {
     this.output = output;
@@ -113,14 +113,6 @@ public final class Analysis implements AutoCloseable {
     return session;
   }
 
-  private ThreadState registerThread() {
-    ThreadState state = new ThreadState();
-    synchronized (Analysis.class) {
-      if (!closed) threads.add(state);
-    }
-    return state;
-  }
-
   /**
    * Begins a named timing interval when collection is enabled.
    *
@@ -137,22 +129,11 @@ public final class Analysis implements AutoCloseable {
     }
     ThreadState state = session.local.get();
     synchronized (state) {
-      if (session.closed) return;
+      if (session.closed) {
+        return;
+      }
       session.start(state, key);
     }
-  }
-
-  private void start(ThreadState state, String key) {
-    Process process = state.processes.computeIfAbsent(key, ignored -> new Process(state));
-    if (process.running) {
-      throw new IllegalStateException("Analysis key is already running: " + key);
-    }
-    process.running = true;
-    process.parent = state.current;
-    process.span = nextSpan.incrementAndGet();
-    process.childNanos = 0;
-    state.current = process;
-    process.start = System.nanoTime();
   }
 
   /**
@@ -172,35 +153,11 @@ public final class Analysis implements AutoCloseable {
     }
     ThreadState state = session.local.get();
     synchronized (state) {
-      if (session.closed) return;
+      if (session.closed) {
+        return;
+      }
       session.end(state, key);
     }
-  }
-
-  private void end(ThreadState state, String key) {
-    long end = System.nanoTime();
-    Process process = state.processes.get(key);
-    if (process == null || !process.running) {
-      throw new IllegalStateException("Analysis key was not started: " + key);
-    }
-    if (state.current != process) {
-      throw new IllegalStateException("Analysis keys must end in nested order: " + key);
-    }
-    long duration = end - process.start;
-    Process parent = process.parent;
-    state.current = parent;
-    if (parent != null) {
-      parent.childNanos += duration;
-    }
-    process.running = false;
-    long interval = process.hasPrevious ? process.start - process.previousStart : 0;
-    process.hasPrevious = true;
-    process.previousStart = process.start;
-    if (samples.getAndIncrement() >= MAX_SAMPLES) {
-      state.droppedSamples++;
-      return;
-    }
-    process.record(process.start - origin, duration, interval);
   }
 
   /**
@@ -249,6 +206,55 @@ public final class Analysis implements AutoCloseable {
     return result.append('"').toString();
   }
 
+  private ThreadState registerThread() {
+    ThreadState state = new ThreadState();
+    synchronized (Analysis.class) {
+      if (!closed) {
+        threads.add(state);
+      }
+    }
+    return state;
+  }
+
+  private void start(ThreadState state, String key) {
+    Process process = state.processes.computeIfAbsent(key, ignored -> new Process(state));
+    if (process.running) {
+      throw new IllegalStateException("Analysis key is already running: " + key);
+    }
+    process.running = true;
+    process.parent = state.current;
+    process.span = nextSpan.incrementAndGet();
+    process.childNanos = 0;
+    state.current = process;
+    process.start = System.nanoTime();
+  }
+
+  private void end(ThreadState state, String key) {
+    long end = System.nanoTime();
+    Process process = state.processes.get(key);
+    if (process == null || !process.running) {
+      throw new IllegalStateException("Analysis key was not started: " + key);
+    }
+    if (state.current != process) {
+      throw new IllegalStateException("Analysis keys must end in nested order: " + key);
+    }
+    long duration = end - process.start;
+    Process parent = process.parent;
+    state.current = parent;
+    if (parent != null) {
+      parent.childNanos += duration;
+    }
+    process.running = false;
+    long interval = process.hasPrevious ? process.start - process.previousStart : 0;
+    process.hasPrevious = true;
+    process.previousStart = process.start;
+    if (samples.getAndIncrement() >= MAX_SAMPLES) {
+      state.droppedSamples++;
+      return;
+    }
+    process.record(process.start - origin, duration, interval);
+  }
+
   /**
    * Closes this session and writes its report when at least one timing key was started.
    *
@@ -258,7 +264,9 @@ public final class Analysis implements AutoCloseable {
   public void close() {
     List<ThreadState> recordedThreads;
     synchronized (Analysis.class) {
-      if (active != this) return;
+      if (active != this) {
+        return;
+      }
       active = null;
       closed = true;
       recordedThreads = List.copyOf(threads);
