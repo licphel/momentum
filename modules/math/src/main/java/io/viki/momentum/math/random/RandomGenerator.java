@@ -91,6 +91,31 @@ public interface RandomGenerator {
   double nextDouble();
 
   /**
+   * Samples a non-negative integer count while preserving the requested expected count.
+   *
+   * <p>Returns the floor of {@code expectedCount}, or its ceiling with probability equal
+   * to the fractional part. This is stochastic rounding, not a Poisson distribution:
+   * the result differs from the requested count by less than one.
+   *
+   * <p>Integral inputs, including zero, return unchanged without advancing the generator.
+   * Fractional inputs consume exactly one call to {@link #nextDouble()}. Invalid inputs
+   * do not advance the generator. Thread-safety is the same as the underlying generator.
+   *
+   * @param expectedCount the finite expected count, in {@code [0, Integer.MAX_VALUE]}
+   * @return either the floor or ceiling of the expected count
+   * @throws IllegalArgumentException if the expected count is negative, non-finite,
+   *                                  or greater than {@link Integer#MAX_VALUE}
+   */
+  default int sample(double expectedCount) {
+    if (!(expectedCount >= 0 && expectedCount <= Integer.MAX_VALUE)) {
+      throw new IllegalArgumentException("Expected count must be within [0, " + Integer.MAX_VALUE + "]: " + expectedCount);
+    }
+    int whole = (int) expectedCount;
+    double fraction = expectedCount - whole;
+    return whole + (fraction > 0 && nextDouble() < fraction ? 1 : 0);
+  }
+
+  /**
    * Returns a random non-negative {@code int} in {@code [0, bound)}.
    *
    * @param bound the upper bound (exclusive); must be positive

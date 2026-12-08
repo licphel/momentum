@@ -88,9 +88,9 @@ public final class LoadingDispatcher {
    *
    * @param id        the resolved asset identifier
    * @param resources the provider-local resource source
-   * @param queue     the task queue that can be modified reversely
+   * @param queue     task definition receiving the matching processors' chains
    */
-  public void process(Identifier id, Resource resources, TaskQueue.Plan queue) {
+  public void process(Identifier id, Resource resources, TaskPlan queue) {
     for (Entry entry : entries) {
       if (!entry.filter.test(id.path())) {
         continue;
@@ -98,7 +98,7 @@ public final class LoadingDispatcher {
       try {
         entry.processor.process(id, resources, queue);
       } catch (IOException | RuntimeException e) {
-        queue.run(() -> {
+        queue.accept(() -> {
           throw new AssetException("Cannot plan asset " + id, e);
         });
       }

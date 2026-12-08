@@ -32,7 +32,9 @@ import io.viki.momentum.gfx.pipe.Pipeline;
 import io.viki.momentum.gfx.pipe.Scissor;
 import io.viki.momentum.gfx.shader.ResourceSet;
 import io.viki.momentum.gfx.texture.Sampler;
+import io.viki.momentum.gfx.text.raster.Glyph;
 import io.viki.momentum.gfx.util.VertexStore;
+import io.viki.momentum.math.Matrix4x4;
 import io.viki.momentum.math.Vector2;
 import io.viki.momentum.math.shape.Rectangle;
 import io.viki.momentum.util.InternalApi;
@@ -50,7 +52,16 @@ import java.util.Deque;
  */
 @InternalApi
 abstract class StatefulGraphics extends Graphics {
+  private static final float TEXT_AXIS_EPSILON = 1E-6F;
   private final Deque<Scissor> scissorStack = new ArrayDeque<>();
+  private @Nullable Matrix4x4 textProjection;
+  private @Nullable Matrix4x4 textTransform;
+  private @Nullable Rectangle textViewport;
+  private boolean alignTextPixels;
+  private float textPixelScaleX;
+  private float textPixelScaleY;
+  private float textPixelOffsetX;
+  private float textPixelOffsetY;
   protected @Nullable Pipeline currentPipeline;
   protected @Nullable ResourceSet currentResourceSet;
   protected @Nullable Camera2D camera;
@@ -72,6 +83,47 @@ abstract class StatefulGraphics extends Graphics {
   @Override
   protected void flush0() {
     flush();
+  }
+
+  @Override
+  protected void drawTextGlyph(Glyph glyph, Rectangle bounds, float x, float y, boolean pixel) {
+    if (pixel && camera != null) {
+      updateTextPixelAlignment();
+      if (alignTextPixels) {
+        float screenX = (x + bounds.minX()) * textPixelScaleX + textPixelOffsetX;
+        float screenY = (y + bounds.minY()) * textPixelScaleY + textPixelOffsetY;
+        // Translate the complete glyph by at most half a framebuffer pixel. Keeping its size
+        // intact avoids stretching the bitmap or changing cached layout/hit-test coordinates.
+        x += (Math.round(screenX) - screenX) / textPixelScaleX;
+        y += (Math.round(screenY) - screenY) / textPixelScaleY;
+      }
+    }
+    super.drawTextGlyph(glyph, bounds, x, y, pixel);
+  }
+
+  private void updateTextPixelAlignment() {
+    assert camera != null;
+    Matrix4x4 projection = camera.viewProjectionMatrix();
+    Matrix4x4 transform = matrixStack.top();
+    if (projection == textProjection && transform == textTransform && viewport == textViewport) {
+      return;
+    }
+    textProjection = projection;
+    textTransform = transform;
+    textViewport = viewport;
+    Matrix4x4 combined = projection.multiply(transform);
+    // The encoder uses integral viewport dimensions. Rotated/sheared text keeps its original
+    // geometry instead of snapping corners independently and distorting the glyph.
+    int width = (int) viewport.width();
+    int height = (int) viewport.height();
+    alignTextPixels = width > 0 && height > 0
+        && Math.abs(combined.m01()) <= TEXT_AXIS_EPSILON
+        && Math.abs(combined.m10()) <= TEXT_AXIS_EPSILON;
+    textPixelScaleX = combined.m00() * width * 0.5F;
+    textPixelScaleY = combined.m11() * height * 0.5F;
+    textPixelOffsetX = (combined.m03() * 0.5F + 0.5F) * width + (int) viewport.minX();
+    textPixelOffsetY = (combined.m13() * 0.5F + 0.5F) * height + (int) viewport.minY();
+    alignTextPixels &= textPixelScaleX != 0F && textPixelScaleY != 0F;
   }
 
   @Override

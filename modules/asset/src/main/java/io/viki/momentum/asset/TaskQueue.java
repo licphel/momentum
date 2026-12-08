@@ -21,11 +21,10 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-
 package io.viki.momentum.asset;
 
-import org.jspecify.annotations.Nullable;
 import io.viki.momentum.util.multithread.Parallel;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -33,44 +32,46 @@ import java.util.List;
 import java.util.PriorityQueue;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
- * Runs priority-ordered asset tasks with bounded background preparation.
- *
- * <p>Queue operations and publication callbacks belong to the owner thread that drives
- * {@link #next()}. A {@link Plan} separates ordered owner-thread work from independent preparation
- * that may run on workers. Each batch commits tasks in ascending priority, then enqueue order; tasks
- * added while a batch is running join the next batch. Workers never mutate queue bookkeeping.
- *
- * <p>The preparation window includes completed but unpublished values, bounding both concurrency
- * and look-ahead memory. Preparations must be independent of publications, own and close their
- * input streams, and return heap-managed data that does not require owner-thread cleanup if loading
- * is canceled.
- *
- * <p>This class is not thread-safe.
+ * Priority-ordered publication of dependent chains with bounded worker look-ahead.
+ * Definition, advancement and close belong to one owner thread; workers only compute values.
+ * Chains retain their window reservation until consumed, including between owner/worker stages,
+ * so later completed results cannot starve an earlier chain's next dependency.
+ * Async values must be heap-managed and safe to discard on cancellation. Owner-thread resource
+ * creation and publication should be consecutive owner stages, executed without an intervening poll.
+ * Cancellation never guesses whether a returned object should be closed. Resources handed to a
+ * consumer, including exceptional consumers, remain that consumer's responsibility.
+ * Queue operations are not thread-safe. Scheduling costs O(log N) per admitted chain.
  */
 public final class TaskQueue implements AutoCloseable {
-  private static final Comparator<Task> ORDER
-      = Comparator.comparingInt((Task task) -> task.priority).thenComparingLong(task -> task.sequence);
+  private static final Comparator<Task> ORDER = Comparator.comparingInt((Task task) -> task.priority)
+      .thenComparingLong(task -> task.sequence);
+  private static final Comparator<ChainState> CHAIN_ORDER = Comparator
+      .comparing((ChainState chain) -> chain.task, ORDER).thenComparingInt(chain -> chain.index);
   private final PriorityQueue<Task> pending = new PriorityQueue<>(ORDER);
   private final PriorityQueue<Task> active = new PriorityQueue<>(ORDER);
-  private final PriorityQueue<Preparation> preparations
-      = new PriorityQueue<>(Comparator.comparing(Preparation::task, ORDER).thenComparingInt(Preparation::index));
+  private final PriorityQueue<ChainState> waiting = new PriorityQueue<>(CHAIN_ORDER);
+  private final PriorityQueue<ChainState> preparations = new PriorityQueue<>(CHAIN_ORDER);
   private final int parallelism;
-  private long nextSequence;
   private int outstanding;
+  private long nextSequence;
   private boolean started;
   private boolean closed;
 
-  /** Creates a queue with a preparation window twice the available CPU count. */
+  /**
+   * Creates a queue with worker parallelism based on the available CPU concurrency.
+   */
   public TaskQueue() {
     this(Parallel.CPU_CONCURRENCY * 2);
   }
 
   /**
-   * Creates an owner-thread queue with a fixed preparation window.
+   * Creates a queue with the specified worker parallelism.
+   * The window bounds running chains and completed-but-unpublished results together.
    *
-   * @param parallelism maximum number of prepared but unpublished values, which must be positive
+   * @param parallelism the maximum number of admitted worker stages
    * @throws IllegalArgumentException if {@code parallelism} is less than one
    */
   public TaskQueue(int parallelism) {
@@ -81,65 +82,61 @@ public final class TaskQueue implements AutoCloseable {
   }
 
   /**
-   * Returns the maximum number of prepared but unpublished values.
+   * Returns the maximum number of worker stages that may be admitted at once.
    *
-   * @return the preparation window size
+   * @return the worker parallelism limit
    */
   public int parallelism() {
     return parallelism;
   }
 
   /**
-   * Enqueues an action to run on the owner thread as a single-stage task.
+   * Enqueues a priority-ordered task definition with default failure propagation.
+   * The first failure is rethrown when the completion callback is published.
    *
-   * <p>If the action fails, its exception is rethrown by {@link #next()} when the task completes.
-   *
-   * @param priority task priority; lower values run first
-   * @param task     the action to run
-   * @throws IllegalStateException if this queue is closed
+   * @param priority the ordering priority, with lower values published first
+   * @param definition the callback that declares the task's chains
+   * @throws IllegalStateException if this queue has been closed
    */
-  public void enqueue(int priority, Runnable task) {
-    enqueue(priority, plan -> plan.run(task), failures -> {
+  public void enqueue(int priority, Consumer<TaskPlan> definition) {
+    enqueue(priority, definition, failures -> {
       if (!failures.isEmpty()) {
-        Throwable error = failures.get(0);
-        if (error instanceof RuntimeException runtime) {
+        Throwable failure = failures.get(0);
+        if (failure instanceof RuntimeException runtime) {
           throw runtime;
         }
-        throw new CompletionException(error);
+        throw new CompletionException(failure);
       }
     });
   }
 
   /**
-   * Defines and enqueues one ordered asset task.
+   * Defines chains immediately; independent chains survive each other's failures.
+   * The completion callback receives an immutable list of failures after all chains finish.
    *
-   * <p>The definition callback runs immediately on the owner thread and should only register stages.
-   * The completion callback receives all stage failures, including preparation failures. Failed
-   * stages are skipped and later stages still run. The definition callback must not retain its plan.
-   * Exceptions from the definition propagate from this method; exceptions from the completion
-   * callback propagate from {@link #next()}.
-   *
-   * @param priority   task priority; lower values run first, with enqueue order breaking ties
-   * @param definition callback that registers the task's ordered stages
-   * @param completed  callback that receives failures after all stages have been processed
-   * @throws IllegalStateException if this queue is closed
-   * @throws RuntimeException      if the definition callback fails
+   * @param priority the ordering priority, with lower values published first
+   * @param definition the callback that declares the task's chains
+   * @param completed the callback invoked with failures after the task finishes
+   * @throws IllegalStateException if this queue has been closed
    */
-  public void enqueue(int priority, Consumer<Plan> definition, Consumer<List<Throwable>> completed) {
+  public void enqueue(int priority, Consumer<TaskPlan> definition, Consumer<List<Throwable>> completed) {
     if (closed) {
       throw new IllegalStateException("Asset task queue is closed");
     }
-    Plan plan = new Plan();
-    definition.accept(plan);
-    pending.add(new Task(priority, nextSequence++, List.copyOf(plan.steps), completed));
+    Task task = new Task(priority, nextSequence++, completed);
+    try {
+      definition.accept(new Plan(task));
+      pending.add(task);
+    } finally {
+      task.defined = true;
+    }
   }
 
   /**
-   * Advances one ready stage without waiting for workers.
+   * Advances ready work without waiting.
+   * Consecutive owner stages commit in the same call.
    *
-   * @return {@code true} if a stage or empty task completed; {@code false} if the queue is closed,
-   * has no active task, or its next preparation is not ready
-   * @throws RuntimeException if a task completion callback fails
+   * @return {@code true} if a task advanced or completed, or {@code false} if no ready work exists
    */
   public boolean next() {
     if (closed) {
@@ -150,9 +147,7 @@ public final class TaskQueue implements AutoCloseable {
       active.addAll(pending);
       pending.clear();
       for (Task task : active) {
-        for (int i = 0; i < task.steps.size(); i++) {
-          if (task.steps.get(i).parallel) preparations.add(new Preparation(task, i));
-        }
+        waiting.addAll(task.chains);
       }
     }
     startPreparations();
@@ -160,25 +155,49 @@ public final class TaskQueue implements AutoCloseable {
     if (task == null) {
       return false;
     }
-    if (task.cursor < task.steps.size()) {
-      Step<?> step = task.steps.get(task.cursor);
-      if (step.parallel && (step.future == null || !step.future.isDone())) {
+    if (task.cursor < task.chains.size()) {
+      ChainState chain = task.chains.get(task.cursor);
+      if (!chain.admitted) {
+        return false;
+      }
+      Node node = chain.nodes.get(chain.cursor);
+      if (node.parallel && (chain.future == null || !chain.future.isDone())) {
         return false;
       }
       try {
-        step.publish();
+        if (node.parallel) {
+          chain.value = chain.future.get();
+          chain.future = null;
+          chain.cursor++;
+        }
+        while (chain.cursor < chain.nodes.size() && !chain.nodes.get(chain.cursor).parallel) {
+          chain.value = chain.nodes.get(chain.cursor).action.apply(chain.value);
+          if (closed) {
+            return true;
+          }
+          chain.cursor++;
+        }
       } catch (Exception error) {
-        task.failures.add(error instanceof CompletionException && error.getCause() != null
+        task.failures.add((error instanceof CompletionException || error instanceof ExecutionException)
+            && error.getCause() != null
             ? error.getCause() : error);
-      } finally {
-        if (step.parallel) {
+        chain.cursor = chain.nodes.size();
+        chain.future = null;
+      }
+      if (closed) {
+        return true;
+      }
+      if (chain.cursor == chain.nodes.size()) {
+        chain.value = null;
+        if (chain.parallel) {
           outstanding--;
-          step.future = null;
         }
         task.cursor++;
+      } else {
+        preparations.add(chain);
       }
     }
-    if (task.cursor == task.steps.size()) {
+    if (task.cursor == task.chains.size()) {
       active.remove();
       task.completed.accept(List.copyOf(task.failures));
     }
@@ -187,153 +206,179 @@ public final class TaskQueue implements AutoCloseable {
   }
 
   /**
-   * Reports whether driving has begun and no pending or active tasks remain.
+   * Reports whether this queue is closed or has started and has no pending or active tasks.
    *
-   * @return {@code true} after {@link #next()} has been called and the queue has no pending work
+   * @return {@code true} when no further queued task remains, or when the queue is closed
    */
   public boolean done() {
     return closed || started && size() == 0;
   }
 
   /**
-   * Returns the number of queued tasks that have not completed.
+   * Returns the number of pending and active tasks.
    *
-   * @return the number of pending and active tasks, including those waiting for preparation or publication
+   * @return the number of queued tasks
    */
   public int size() {
     return pending.size() + active.size();
   }
 
-  /** Starts queued preparations until the configured window is full or none remain. */
   private void startPreparations() {
-    while (outstanding < parallelism && !preparations.isEmpty()) {
-      Preparation preparation = preparations.remove();
+    while (!waiting.isEmpty() && (!waiting.peek().parallel || outstanding < parallelism)) {
+      ChainState chain = waiting.remove();
+      chain.admitted = true;
+      if (chain.parallel) {
+        outstanding++;
+      }
+      if (chain.nodes.get(0).parallel) {
+        preparations.add(chain);
+      }
+    }
+    while (!preparations.isEmpty()) {
+      ChainState chain = preparations.remove();
+      Node node = chain.nodes.get(chain.cursor);
+      @Nullable Object value = chain.value;
       try {
-        preparation.task.steps.get(preparation.index).start(Parallel.cpu());
-      } catch (RejectedExecutionException exception) {
-        preparations.add(preparation);
+        FutureTask<@Nullable Object> future = new FutureTask<>(() -> node.action.apply(value));
+        Parallel.cpu().execute(future);
+        chain.future = future;
+        chain.value = null;
+      } catch (RejectedExecutionException error) {
+        preparations.add(chain);
         break;
       }
-      outstanding++;
     }
   }
 
-  /**
-   * Cancels queued preparations and stops the worker executor without waiting for workers to exit.
-   *
-   * <p>Pending tasks are discarded, and later calls to {@link #next()} do not publish work. This
-   * operation is idempotent and must run on the owner thread.
-   */
+  /** Cancels chains, releases retained values, and leaves the shared executor alive. */
   @Override
   public void close() {
-    if (closed) {
-      return;
-    }
     closed = true;
     for (Task task : active) {
-      for (Step<?> step : task.steps) {
-        if (step.future != null) {
-          step.future.cancel(true);
+      for (ChainState chain : task.chains) {
+        if (chain.future != null) {
+          chain.future.cancel(true);
+          chain.future = null;
         }
+        chain.value = null;
       }
     }
     pending.clear();
     active.clear();
+    waiting.clear();
     preparations.clear();
+    outstanding = 0;
   }
 
-  /**
-   * Describes the ordered stages that make up one asset task.
-   *
-   * <p>Register stages from the definition callback passed to {@link #enqueue(int, Consumer,
-   * Consumer)}. Preparations may run on workers, while every publication runs on the queue's owner
-   * thread in stage order. A plan is not thread-safe and must not be retained after its definition
-   * callback returns.
-   */
-  public static final class Plan {
-    private final List<Step<?>> steps = new ArrayList<>();
-
-    private Plan() {
-    }
-
-    /**
-     * Schedules an action to run on the queue's owner thread in stage order.
-     *
-     * @param action the action to run when this stage is published
-     */
-    public void run(Runnable action) {
-      steps.add(new Step<>(() -> Boolean.TRUE, ignored -> action.run(), false));
-    }
-
-    /**
-     * Schedules independent preparation and ordered owner-thread publication.
-     *
-     * <p>The prepared value must be heap-managed. If preparation fails, publication is skipped and
-     * the failure is delivered to the task's completion callback.
-     *
-     * @param <T>         the prepared value type
-     * @param preparation work that produces a value independently of publication
-     * @param publication owner-thread action that consumes the prepared value
-     */
-    public <T> void prepare(Callable<T> preparation, Consumer<? super T> publication) {
-      steps.add(new Step<>(preparation, publication, true));
-    }
+  @FunctionalInterface
+  private interface Operation {
+    @Nullable Object apply(@Nullable Object value) throws Exception;
   }
 
-  private static final class Step<T> {
-    final Callable<T> preparation;
-    final Consumer<? super T> publication;
-    final boolean parallel;
-    @Nullable CompletableFuture<T> future;
+  private record Plan(Task task) implements TaskPlan {
 
-    Step(Callable<T> preparation, Consumer<? super T> publication, boolean parallel) {
-      this.preparation = preparation;
-      this.publication = publication;
-      this.parallel = parallel;
-    }
+    @Override
+      public <T> TaskChain<T> async(Callable<T> action) {
+        return start(action, true);
+      }
 
-    /**
-     * Starts this preparation asynchronously.
-     *
-     * @param executor the worker executor that runs the preparation
-     * @throws RejectedExecutionException if the executor rejects the work
-     */
-    void start(Executor executor) {
-      future = CompletableFuture.supplyAsync(() -> {
-        try {
-          return preparation.call();
-        } catch (Exception error) {
-          throw new CompletionException(error);
+      @Override
+      public <T> TaskChain<T> owner(Callable<T> action) {
+        return start(action, false);
+      }
+
+      @Override
+      public void accept(Runnable action) {
+        owner(() -> {
+          action.run();
+          return Boolean.TRUE;
+        });
+      }
+
+      private <T> TaskChain<T> start(Callable<T> action, boolean parallel) {
+        if (task.defined) {
+          throw new IllegalStateException("Task definition has ended");
         }
-      }, executor);
+        ChainState chain = new ChainState(task, task.chains.size());
+        chain.parallel = parallel;
+        chain.nodes.add(new Node(ignored -> action.call(), parallel));
+        task.chains.add(chain);
+        return new Chain<>(chain);
+      }
     }
 
-    /**
-     * Publishes the prepared value, or runs this stage's synchronous action.
-     *
-     * @throws Exception if preparation or publication fails
-     */
-    void publish() throws Exception {
-      assert !parallel || future != null;
-      publication.accept(parallel ? future.join() : preparation.call());
+  private static final class Chain<T> implements TaskChain<T> {
+    private final ChainState state;
+    private final int tail;
+
+    private Chain(ChainState state) {
+      this.state = state;
+      tail = state.nodes.size();
+    }
+
+    @Override
+    public <U> TaskChain<U> async(Function<? super T, ? extends U> action) {
+      return append(action, true);
+    }
+
+    @Override
+    public <U> TaskChain<U> owner(Function<? super T, ? extends U> action) {
+      return append(action, false);
+    }
+
+    @Override
+    public void accept(Consumer<? super T> action) {
+      owner(value -> {
+        action.accept(value);
+        return Boolean.TRUE;
+      });
+      state.terminated = true;
+    }
+
+    @SuppressWarnings("unchecked")
+    private <U> TaskChain<U> append(Function<? super T, ? extends U> action, boolean parallel) {
+      if (state.task.defined || state.terminated || tail != state.nodes.size()) {
+        throw new IllegalStateException("Task chains are linear and confined to their definition callback");
+      }
+      state.nodes.add(new Node(value -> action.apply((T) value), parallel));
+      state.parallel |= parallel;
+      return new Chain<>(state);
+    }
+  }
+
+  private record Node(Operation action, boolean parallel) {
+  }
+
+  private static final class ChainState {
+    final Task task;
+    final int index;
+    final List<Node> nodes = new ArrayList<>();
+    @Nullable Object value;
+    @Nullable FutureTask<@Nullable Object> future;
+    int cursor;
+    boolean admitted;
+    boolean terminated;
+    boolean parallel;
+
+    private ChainState(Task task, int index) {
+      this.task = task;
+      this.index = index;
     }
   }
 
   private static final class Task {
     final int priority;
     final long sequence;
-    final List<Step<?>> steps;
-    final Consumer<List<Throwable>> completed;
+    final List<ChainState> chains = new ArrayList<>();
     final List<Throwable> failures = new ArrayList<>();
+    final Consumer<List<Throwable>> completed;
     int cursor;
+    boolean defined;
 
-    Task(int priority, long sequence, List<Step<?>> steps, Consumer<List<Throwable>> completed) {
+    private Task(int priority, long sequence, Consumer<List<Throwable>> completed) {
       this.priority = priority;
       this.sequence = sequence;
-      this.steps = steps;
       this.completed = completed;
     }
   }
-
-  private record Preparation(Task task, int index) { }
 }

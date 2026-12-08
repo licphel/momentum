@@ -24,18 +24,14 @@
 
 package io.viki.momentum.asset;
 
-import io.viki.momentum.util.Identifier;
-import io.viki.momentum.util.Namespace;
-import io.viki.momentum.resource.Resource;
 import io.viki.momentum.logging.Log;
 import io.viki.momentum.logging.Logger;
+import io.viki.momentum.resource.Resource;
+import io.viki.momentum.util.Identifier;
+import io.viki.momentum.util.Namespace;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Stream;
 
 /**
@@ -80,8 +76,8 @@ public final class Loader {
   /**
    * Creates an asset loader with a processor group and its own task queue.
    *
-   * @param namespace the namespace used to resolve relative paths
-   * @param resources the provider for resources in that namespace
+   * @param namespace  the namespace used to resolve relative paths
+   * @param resources  the provider for resources in that namespace
    * @param processors the reusable processing rules
    */
   public Loader(Namespace namespace, Resource resources, LoadingDispatcher processors) {
@@ -95,10 +91,10 @@ public final class Loader {
    * passed the same queue. The coordinating thread should drive the queue
    * directly through {@link #taskQueue()} or drive one loader at a time.
    *
-   * @param namespace the namespace used to resolve relative paths
-   * @param resources the provider for resources in that namespace
+   * @param namespace  the namespace used to resolve relative paths
+   * @param resources  the provider for resources in that namespace
    * @param processors the reusable processing rules
-   * @param taskQueue the task queue receiving submitted work
+   * @param taskQueue  the task queue receiving submitted work
    */
   public Loader(Namespace namespace, Resource resources, LoadingDispatcher processors,
                 TaskQueue taskQueue) {
@@ -278,7 +274,7 @@ public final class Loader {
   private void submit(int priority, Runnable action) {
     totalTasks++;
     pendingTasks++;
-    taskQueue.enqueue(priority, () -> {
+    taskQueue.enqueue(priority, plan -> plan.accept(() -> {
       try {
         action.run();
       } finally {
@@ -286,7 +282,6 @@ public final class Loader {
         pendingTasks--;
         started = true;
       }
-    });
+    }));
   }
-
 }

@@ -53,7 +53,7 @@ public final class Assets {
   /**
    * Stores an asset under its runtime class.
    *
-   * @param id asset identifier
+   * @param id    asset identifier
    * @param value asset value
    */
   @SuppressWarnings("unchecked")
@@ -64,10 +64,10 @@ public final class Assets {
   /**
    * Stores an asset under an explicit class key, updating only references for that type.
    *
-   * @param id asset identifier
-   * @param type resource type used for storage and lookup
+   * @param id    asset identifier
+   * @param type  resource type used for storage and lookup
    * @param value asset value
-   * @param <T> resource type
+   * @param <T>   resource type
    */
   public static <T> void set(Identifier id, Class<T> type, T value) {
     ref(id, type).set(value);
@@ -76,9 +76,9 @@ public final class Assets {
   /**
    * Returns the live reference for an identifier and exact type.
    *
-   * @param id asset identifier
+   * @param id   asset identifier
    * @param type resource type
-   * @param <T> resource type
+   * @param <T>  resource type
    * @return shared reference updated when this identifier and type are set
    */
   @SuppressWarnings("unchecked")
@@ -90,9 +90,9 @@ public final class Assets {
   /**
    * Returns a resource, its registered type fallback, or null when neither exists.
    *
-   * @param id asset identifier
+   * @param id   asset identifier
    * @param type resource type
-   * @param <T> resource type
+   * @param <T>  resource type
    * @return stored asset, fallback, or null
    */
   @SuppressWarnings("all")
@@ -120,7 +120,7 @@ public final class Assets {
   /**
    * Reports whether a value is stored for the exact type.
    *
-   * @param id asset identifier
+   * @param id   asset identifier
    * @param type resource type
    * @return whether a value is registered for this identifier and type
    */
@@ -166,7 +166,7 @@ public final class Assets {
   /**
    * Removes and closes one resource type while preserving the identifier's other types.
    *
-   * @param id asset identifier
+   * @param id   asset identifier
    * @param type resource type to remove
    */
   public static void remove(Identifier id, Class<?> type) {

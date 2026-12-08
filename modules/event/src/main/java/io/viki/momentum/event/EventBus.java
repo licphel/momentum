@@ -32,6 +32,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Type;
 import java.net.URL;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -43,7 +44,7 @@ import java.util.jar.JarFile;
 /**
  * A thread-safe event bus for dispatching {@link Event} instances to registered handlers.
  *
- * <h3>Registration</h3>
+ * <h2>Registration</h2>
  * <p>Handlers can be registered in several ways:
  * <ul>
  *   <li><strong>Lambda:</strong> via {@link #register(Class, EventListener)}</li>
@@ -53,15 +54,19 @@ import java.util.jar.JarFile;
  *       {@link #scan(String)} for classpath scanning of entire packages</li>
  * </ul>
  *
- * <h3>Dispatch</h3>
+ * <h2>Dispatch</h2>
  * <p>Handlers run in priority order, from {@link Priority#HIGHEST} to {@link Priority#LOWEST}.
  * All handlers always receive the event — canceling an event does not stop propagation.
  * Handlers that wish to respect cancellation should check {@link EventContext#isCanceled()}
  * and return early.
  *
  * <p>Handlers registered for a supertype or interface also receive events of subtypes.
+ * Generic subscriptions use their declared argument types, including wildcard bounds; erased events
+ * never imply a concrete argument. Lambda listeners can retain arguments with {@link EventType}.
+ * A complete runtime signature caches an immutable dispatch list. Per-listener positive and negative
+ * applicability results survive unrelated registration changes; removing the listener releases them.
  *
- * <h3>Phases</h3>
+ * <h2>Phases</h2>
  * <p>Use {@link #post(Event, Phase)} to post the same event type at different lifecycle
  * points. Handlers filter by phase via {@link Subscribe#phase()}.
  *
@@ -76,8 +81,9 @@ import java.util.jar.JarFile;
  */
 public final class EventBus {
   private final Map<Class<?>, TreeMap<Integer, List<HandlerWrapper>>> handlers;
-  private final Map<Class<?>, List<HandlerWrapper>> cache;
+  private final Map<Type, List<HandlerWrapper>> cache;
   private final ReentrantReadWriteLock lock;
+  private long nextSequence;
 
   /**
    * Creates a new, empty event bus.
@@ -103,6 +109,14 @@ public final class EventBus {
     }
     if (!Event.class.isAssignableFrom(params[1])) {
       throw new IllegalArgumentException("@Subscribe method " + method.getDeclaringClass().getSimpleName() + "." + method.getName() + " second parameter must implement Event");
+    }
+    Type[] types = method.getGenericParameterTypes();
+    try {
+      EventTypeMatcher.validateSubscription(types[1]);
+      EventTypeMatcher.validateContext(types[0], types[1]);
+    } catch (IllegalArgumentException failure) {
+      throw new IllegalArgumentException("Invalid @Subscribe signature " + method.toGenericString()
+          + ": " + failure.getMessage(), failure);
     }
   }
 
@@ -203,11 +217,66 @@ public final class EventBus {
    * @param owner     an object that identifies this registration group; use with {@link #deregister(Object)}
    * @param <T>       the event type
    */
-  @SuppressWarnings("unchecked")
   public <T extends Event> void register(Class<T> eventType, EventListener<T> listener, Priority priority,
                                          Phase phase, @Nullable Object owner) {
-    HandlerWrapper wrapper = new HandlerWrapper((EventListener<Event>) listener, priority, phase, owner);
-    addHandler(eventType, wrapper);
+    registerSignature(eventType, listener, priority, phase, owner);
+  }
+
+  /**
+   * Registers a listener using its complete generic subscription at normal priority for all phases.
+   *
+   * <p>Unlike a raw class registration, the token retains argument and wildcard requirements.
+   * Keep the listener reference to remove this subscription with {@link #deregister(Object)}.
+   *
+   * @param eventType immutable token describing the subscribed event contract
+   * @param listener callback invoked synchronously by the posting thread
+   * @param <T> subscribed event contract
+   * @throws IllegalArgumentException if the token does not identify a resolved event subscription
+   */
+  public <T extends Event> void register(EventType<T> eventType, EventListener<T> listener) {
+    registerSignature(eventType.type(), listener, Priority.NORMAL, Phase.NONE, null);
+  }
+
+  /**
+   * Registers a complete generic subscription grouped under an owner for later removal.
+   *
+   * <p>The listener uses normal priority and receives all phases. Calling {@link #deregister(Object)}
+   * with the owner removes its registrations, including this one.
+   *
+   * @param eventType immutable token describing the subscribed event contract
+   * @param listener callback invoked synchronously by the posting thread
+   * @param owner identity grouping subscriptions with a shared lifecycle
+   * @param <T> subscribed event contract
+   * @throws IllegalArgumentException if the token does not identify a resolved event subscription
+   */
+  public <T extends Event> void register(EventType<T> eventType, EventListener<T> listener, Object owner) {
+    registerSignature(eventType.type(), listener, Priority.NORMAL, Phase.NONE, owner);
+  }
+
+  /**
+   * Registers a complete generic subscription with explicit dispatch priority and phase filtering.
+   *
+   * <p>Higher priorities run first across event types. Equal priorities retain registration order.
+   * The listener reference can be passed to {@link #deregister(Object)} to remove this registration.
+   *
+   * @param eventType immutable token describing the subscribed event contract
+   * @param listener callback invoked synchronously by the posting thread
+   * @param priority dispatch priority relative to all matching listeners
+   * @param phase accepted dispatch phase, or {@link Phase#NONE} to accept every phase
+   * @param <T> subscribed event contract
+   * @throws IllegalArgumentException if the token does not identify a resolved event subscription
+   */
+  public <T extends Event> void register(EventType<T> eventType, EventListener<T> listener,
+                                         Priority priority, Phase phase) {
+    registerSignature(eventType.type(), listener, priority, phase, null);
+  }
+
+  @SuppressWarnings("unchecked")
+  private <T extends Event> void registerSignature(Type type, EventListener<T> listener, Priority priority,
+                                                   Phase phase, @Nullable Object owner) {
+    EventTypeMatcher.validateSubscription(type);
+    HandlerWrapper wrapper = new HandlerWrapper(type, (EventListener<Event>) listener, priority, phase, owner);
+    addHandler(EventTypeMatcher.raw(type), wrapper);
   }
 
   /**
@@ -318,11 +387,17 @@ public final class EventBus {
    * @param phase the lifecycle phase for filtering handlers
    * @param <T>   the event type
    * @return the dispatch context with final cancel and result state
+   * @throws IllegalArgumentException if the event reports a runtime signature that does not describe
+   *     its concrete class
    */
   @SuppressWarnings("unchecked")
   public <T extends Event> EventContext<T> post(T event, Phase phase) {
     EventContext<T> ctx = new EventContext<>(event, phase);
-    Class<? extends Event> eventType = event.getClass();
+    Type eventType = event.eventType();
+    if (EventTypeMatcher.raw(eventType) != event.getClass()) {
+      throw new IllegalArgumentException("Event runtime signature " + eventType.getTypeName()
+          + " does not describe concrete class " + event.getClass().getName());
+    }
     List<HandlerWrapper> resolved = getHandlers(eventType);
     if (resolved.isEmpty()) {
       return ctx;
@@ -359,7 +434,17 @@ public final class EventBus {
     return CompletableFuture.supplyAsync(() -> post(event, phase), Parallel.cpu());
   }
 
-  private List<HandlerWrapper> getHandlers(Class<? extends Event> eventType) {
+  /**
+   * Obtains an immutable dispatch snapshot for a complete runtime event signature.
+   *
+   * <p>The snapshot contains compatible subscriptions in dispatch order before phase filtering.
+   * Registration changes invalidate resolved snapshots; an in-flight dispatch may finish using
+   * its existing snapshot.
+   *
+   * @param eventType immutable runtime signature supplied by the event
+   * @return matching handlers in priority and registration order
+   */
+  private List<HandlerWrapper> getHandlers(Type eventType) {
     List<HandlerWrapper> cached = cache.get(eventType);
     if (cached != null) {
       return cached;
@@ -367,29 +452,25 @@ public final class EventBus {
 
     lock.readLock().lock();
     try {
-      List<HandlerWrapper> all = new ArrayList<>();
-      Class<?> current = eventType;
-      while (current != null && current != Object.class) {
-        TreeMap<Integer, List<HandlerWrapper>> priorityMap = handlers.get(current);
-        if (priorityMap != null) {
-          for (List<HandlerWrapper> list : priorityMap.values()) {
-            all.addAll(list);
+      return cache.computeIfAbsent(eventType, signature -> {
+        Class<?> concrete = EventTypeMatcher.raw(signature);
+        List<HandlerWrapper> all = new ArrayList<>();
+        handlers.forEach((type, priorityMap) -> {
+          if (!type.isAssignableFrom(concrete)) {
+            return;
           }
-        }
-        for (Class<?> iface : current.getInterfaces()) {
-          if (Event.class.isAssignableFrom(iface)) {
-            TreeMap<Integer, List<HandlerWrapper>> ifaceHandlers = handlers.get(iface);
-            if (ifaceHandlers != null) {
-              for (List<HandlerWrapper> list : ifaceHandlers.values()) {
-                all.addAll(list);
+          for (List<HandlerWrapper> list : priorityMap.values()) {
+            for (HandlerWrapper handler : list) {
+              if (handler.accepts(signature)) {
+                all.add(handler);
               }
             }
           }
-        }
-        current = current.getSuperclass();
-      }
-      cache.put(eventType, all);
-      return all;
+        });
+        all.sort(Comparator.comparingInt((HandlerWrapper handler) -> handler.priority.ordinal())
+            .thenComparingLong(handler -> handler.sequence));
+        return List.copyOf(all);
+      });
     } finally {
       lock.readLock().unlock();
     }
@@ -398,6 +479,7 @@ public final class EventBus {
   private void addHandler(Class<?> eventType, HandlerWrapper wrapper) {
     lock.writeLock().lock();
     try {
+      wrapper.sequence = nextSequence++;
       handlers.computeIfAbsent(eventType, k -> new TreeMap<>()).computeIfAbsent(wrapper.priority.ordinal(),
           k -> new ArrayList<>()).add(wrapper);
       cache.clear();
@@ -460,13 +542,17 @@ public final class EventBus {
   }
 
   private static final class HandlerWrapper {
+    final Type type;
+    final Map<Type, Boolean> applicability = new ConcurrentHashMap<>();
     final Priority priority;
     final Phase phase;
     final @Nullable Object owner;
     final @Nullable Method method;
     final @Nullable EventListener<Event> listener;
+    long sequence;
 
     HandlerWrapper(Method method, @Nullable Object owner, Priority priority, Phase phase) {
+      this.type = method.getGenericParameterTypes()[1];
       this.method = method;
       this.owner = owner;
       this.priority = priority;
@@ -475,12 +561,17 @@ public final class EventBus {
       method.setAccessible(true);
     }
 
-    HandlerWrapper(EventListener<Event> listener, Priority priority, Phase phase, @Nullable Object owner) {
+    HandlerWrapper(Type type, EventListener<Event> listener, Priority priority, Phase phase, @Nullable Object owner) {
+      this.type = type;
       this.listener = listener;
       this.priority = priority;
       this.phase = phase;
       this.method = null;
       this.owner = owner;
+    }
+
+    boolean accepts(Type source) {
+      return applicability.computeIfAbsent(source, signature -> EventTypeMatcher.accepts(type, signature));
     }
 
     void invoke(EventContext<Event> ctx, Event event) {

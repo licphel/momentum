@@ -933,7 +933,7 @@ public class VertexBuilder2D extends VertexBuilder {
       Rectangle bounds = entry.bounds();
       Glyph glyph = entry.glyph();
       if (glyph != null) {
-        drawTexture(glyph.texPart(), x + bounds.minX(), y + bounds.minY(), bounds.width(), bounds.height());
+        drawTextGlyph(glyph, bounds, x, y, entry.format().font().font().isPixel());
       } else {
         Icon icon = Icon.find(entry.metaInfo());
         if (icon != null) draw(icon.drawable(), bounds.translate(x, y));
@@ -941,6 +941,20 @@ public class VertexBuilder2D extends VertexBuilder {
     } finally {
       if (derived) colorStack().pop();
     }
+  }
+
+  /**
+   * Emits one glyph without modifying the shared raster. Graphics implementations may align
+   * pixel-font glyphs using their bound camera; camera-free builders retain layout coordinates.
+   *
+   * @param glyph the borrowed glyph bitmap
+   * @param bounds the glyph's raster-space bounds
+   * @param x horizontal layout translation, including any shadow offset
+   * @param y vertical layout translation, including any shadow offset
+   * @param pixel whether the resolved font uses pixel artwork
+   */
+  protected void drawTextGlyph(Glyph glyph, Rectangle bounds, float x, float y, boolean pixel) {
+    drawTexture(glyph.texPart(), x + bounds.minX(), y + bounds.minY(), bounds.width(), bounds.height());
   }
 
   private void drawTextStroke(Raster.Stroke stroke, float x, float y, boolean shadow) {

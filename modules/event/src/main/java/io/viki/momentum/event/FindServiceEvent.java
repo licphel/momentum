@@ -1,8 +1,10 @@
 package io.viki.momentum.event;
 
-import java.util.function.Supplier;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+
+import java.lang.reflect.Type;
+import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * Synchronous, dispatch-thread-confined selection of one service for an owner.
@@ -13,6 +15,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class FindServiceEvent<T> implements Event {
   private final Class<T> type;
+  private final Type eventType;
   private final Object owner;
   private Supplier<? extends T> factory;
   private int priority;
@@ -22,12 +25,13 @@ public final class FindServiceEvent<T> implements Event {
   /**
    * Creates a {@code FindServiceEvent}.
    *
-   * @param type service type class
-   * @param owner service owner
+   * @param type     service type class
+   * @param owner    service owner
    * @param fallback service fallback
    */
   public FindServiceEvent(Class<T> type, Object owner, Supplier<? extends T> fallback) {
     this.type = type;
+    eventType = EventType.parameterized(FindServiceEvent.class, type);
     this.owner = owner;
     factory = fallback;
   }
@@ -39,6 +43,11 @@ public final class FindServiceEvent<T> implements Event {
    */
   public Class<T> type() {
     return type;
+  }
+
+  @Override
+  public Type eventType() {
+    return eventType;
   }
 
   /**
@@ -55,7 +64,7 @@ public final class FindServiceEvent<T> implements Event {
    *
    * <p>High priority wins, and same priority submissions follows "First-in wins".
    *
-   * @param service the service impl
+   * @param service  the service impl
    * @param priority the priority, higher is more preferred
    */
   public void substitute(T service, int priority) {
@@ -67,7 +76,7 @@ public final class FindServiceEvent<T> implements Event {
    *
    * <p>High priority wins, and same priority submissions follows "First-in wins".
    *
-   * @param factory the service impl factory
+   * @param factory  the service impl factory
    * @param priority the priority, higher is more preferred
    */
   public void substitute(Supplier<? extends T> factory, int priority) {

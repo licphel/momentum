@@ -24,14 +24,36 @@
 
 package io.viki.momentum.event;
 
+import java.lang.reflect.Type;
+
 /**
- * Marker interface for types that can be posted to an {@link EventBus}.
+ * Contract for values published through an {@link EventBus}.
  *
- * <p>Events are immutable data carriers, typically Java {@code record} types. They carry no
- * mutable state — all transient dispatch state is managed by {@link EventContext}.
+ * <p>Ordinary events may be immutable data carriers. Collection and selection events may retain
+ * request-scoped contributions; each event defines its own mutation and thread-ownership rules.
+ * {@link EventContext} carries the separate cancellation, phase, and semantic result of a dispatch.
+ *
+ * <p>Generic events expose their runtime arguments through {@link #eventType()} so subscriptions
+ * can distinguish otherwise erased parameterizations. Runtime metadata describes a contract;
+ * the event publisher remains responsible for the corresponding payload values.
  *
  * @see EventContext
  * @see EventBus
  */
 public interface Event {
+  /**
+   * Returns the runtime signature used to select compatible event subscriptions.
+   *
+   * <p>The default exposes the concrete runtime class. Generic events can retain and return an
+   * immutable parameterized signature with that same raw class to distinguish their actual arguments.
+   * Without explicit arguments, matching uses only what raw classes and declared bounds can prove.
+   *
+   * <p>The signature must remain immutable and value-equal across publications of the same type.
+   * Construct and retain parameterized metadata once so repeated posts can reuse dispatch decisions.
+   *
+   * @return the concrete class or an immutable runtime signature whose raw type is that class
+   */
+  default Type eventType() {
+    return getClass();
+  }
 }

@@ -24,8 +24,8 @@
 
 package io.viki.momentum.asset;
 
-import io.viki.momentum.util.Identifier;
 import io.viki.momentum.resource.Resource;
+import io.viki.momentum.util.Identifier;
 
 import java.io.IOException;
 
@@ -35,15 +35,15 @@ import java.io.IOException;
 @FunctionalInterface
 public interface AssetProcessor {
   /**
-   * Schedules the asset's stages using run() or prepare(); do not perform I/O here.
+   * Declares dependent chains through async/owner/accept; do not perform I/O here.
    *
    * <p>The processor owns any stream it opens from {@code resources} and must
    * close that stream when processing is complete.
    *
    * @param id        the resolved asset identifier
    * @param resources the provider-local resource source
-   * @param queue     the task queue that can be modified reversely
+   * @param queue     task definition receiving the processor's chains
    * @throws IOException if the resource cannot be read
    */
-  void process(Identifier id, Resource resources, TaskQueue.Plan queue) throws IOException;
+  void process(Identifier id, Resource resources, TaskPlan queue) throws IOException;
 }
