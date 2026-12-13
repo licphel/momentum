@@ -266,16 +266,16 @@ public interface Codec<A> {
   }
 
   /**
-   * Creates a codec for enum constants using their names.
+   * Binds each constant once to an explicit, case-sensitive external name.
+   * The names must be nonblank and unique. No Java constant names are inferred.
    *
    * @param type the enum class
-   * @param <E> the enum type
-   * @return a codec that writes lowercase names and reads names without regard to case
-   * @throws IllegalArgumentException if decoded text does not name a constant of {@code type}
+   * @param key enum value -> name mapper
+   * @param <E> concrete enum type
+   * @return a codec that handles enums
    */
-  static <E extends Enum<E>> Codec<E> enumOf(Class<E> type) {
-    return STRING.xmap(name -> Enum.valueOf(type, name.toUpperCase(Locale.ROOT)),
-        value -> value.name().toLowerCase(Locale.ROOT));
+  static <E extends Enum<E>> NamedEnumCodec<E> enumOf(Class<E> type, Function<E, String> key) {
+    return new NamedEnumCodec<>(type, key);
   }
 
   /**

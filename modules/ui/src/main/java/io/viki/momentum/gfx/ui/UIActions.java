@@ -22,7 +22,7 @@ public final class UIActions {
   public static final Action SUBMIT = new Action("ui.submit");
   public static final Action HOME = new Action("ui.home");
   public static final Action END = new Action("ui.end");
-  public static final Action SELECT_ALL = new Action("ui.select_all");
+  public static final Action SELECT_ALL = new Action("ui.selectAll");
   public static final Action UNDO = new Action("ui.undo");
   public static final Action REDO = new Action("ui.redo");
   public static final Action COPY = new Action("ui.copy");

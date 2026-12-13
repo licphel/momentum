@@ -34,35 +34,41 @@ public enum Direction {
   /**
    * North — offset (0, -1), 90°.
    */
-  NORTH(0, -1, 90.0F, 0),
+  NORTH("north", 0, -1, 90.0F, 0),
   /**
    * North-east — offset (1, -1), 45°.
    */
-  NORTH_EAST(1, -1, 45.0F, 1),
+  NORTH_EAST("northEast", 1, -1, 45.0F, 1),
   /**
    * East — offset (1, 0), 0°.
    */
-  EAST(1, 0, 0.0F, 2),
+  EAST("east", 1, 0, 0.0F, 2),
   /**
    * South-east — offset (1, 1), -45°.
    */
-  SOUTH_EAST(1, 1, -45.0F, 3),
+  SOUTH_EAST("southEast", 1, 1, -45.0F, 3),
   /**
    * South — offset (0, 1), -90°.
    */
-  SOUTH(0, 1, -90.0F, 4),
+  SOUTH("south", 0, 1, -90.0F, 4),
   /**
    * South-west — offset (-1, 1), -135°.
    */
-  SOUTH_WEST(-1, 1, -135.0F, 5),
+  SOUTH_WEST("southWest", -1, 1, -135.0F, 5),
   /**
    * West — offset (-1, 0), 180°.
    */
-  WEST(-1, 0, 180.0F, 6),
+  WEST("west", -1, 0, 180.0F, 6),
   /**
    * North-west — offset (-1, -1), 135°.
    */
-  NORTH_WEST(-1, -1, 135.0F, 7);
+  NORTH_WEST("northWest", -1, -1, 135.0F, 7);
+
+  private final String key;
+
+  public String key() {
+    return key;
+  }
 
   /**
    * Four cardinal directions: N, E, S, W.
@@ -93,7 +99,8 @@ public enum Direction {
    */
   public final int index;
 
-  Direction(int dx, int dy, float angle, int index) {
+  Direction(String key, int dx, int dy, float angle, int index) {
+    this.key = key;
     offset = new int[] {dx, dy};
     this.angle = angle;
     this.index = index;
