@@ -194,9 +194,9 @@ public final class JoystickState {
    * Tests whether a raw button was pressed during the current frame.
    *
    * @param index button index
-   * @return whether the button transitioned to held
+   * @return whether the button was pressed
    */
-  public boolean isTransitioned(int index) {
+  public boolean isPressed(int index) {
     return index >= 0 && index < pressed.length && pressed[index];
   }
 
@@ -214,7 +214,7 @@ public final class JoystickState {
    * Tests whether a raw button was released during the current frame.
    *
    * @param index button index
-   * @return whether the button transitioned to released
+   * @return whether the button was released
    */
   public boolean isReleased(int index) {
     return index >= 0 && index < released.length && released[index];

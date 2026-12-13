@@ -258,6 +258,12 @@ public class Canvas extends Element implements AutoCloseable {
     if (previous != null && isAttached(previous) && isEffectivelyVisible(previous) && previous.acceptsFocus()) {
       requestFocus(previous);
     }
+    // A layout change can move a control under a stationary pointer.
+    var mouse = input.mouse();
+    if (mouse.isPressed(MouseButton.LEFT) || mouse.isPressed(MouseButton.RIGHT)
+        || mouse.isPressed(MouseButton.MIDDLE)) {
+      inputRouter.dispatchMouseMove(mouse.x(), mouse.y());
+    }
     inputRouter.updatePointerButtons(input);
     routeMouseButton(input, inputs, textInput, MouseButton.LEFT, UIActions.CONFIRM);
     routeMouseButton(input, inputs, textInput, MouseButton.RIGHT, UIActions.SECONDARY);
@@ -279,7 +285,8 @@ public class Canvas extends Element implements AutoCloseable {
    */
   private void routeMouseButton(InputSnapshot input, InputMapping inputs,
                                 TextInputService textInput, MouseButton button, Action action) {
-    if (!input.mouse().isTransitioned(button) || !input.mouse().isDown(button)) {
+    // A quick click may already have been released in the same frame.
+    if (!input.mouse().isPressed(button)) {
       return;
     }
     if (button == MouseButton.LEFT && inputRouter.hoveredElement() instanceof TextBox text
@@ -287,8 +294,10 @@ public class Canvas extends Element implements AutoCloseable {
       Rectangle area = text.absoluteBounds();
       Vector2 pointer = inputRouter.pointerPosition();
       text.placeCaretAtPointer(pointer.x() - area.minX(), pointer.y() - area.minY());
-      text.beginPointerSelection();
-      pointerSelectingText = text;
+      if (input.mouse().isDown(button)) {
+        text.beginPointerSelection();
+        pointerSelectingText = text;
+      }
       requestFocus(text);
       inputRouter.markAccepted(inputs.of(action));
       return;
@@ -306,7 +315,7 @@ public class Canvas extends Element implements AutoCloseable {
     Element focus = focusedElement();
     if (focus instanceof TextView view && view.selectable()) {
       for (Action action : TEXT_SELECTION_ACTIONS) {
-        if (inputs.of(action).transitionedOrRepeated()) {
+        if (inputs.of(action).pressedOrRepeated()) {
           inputRouter.dispatchFocusedAction(action, inputs);
         }
       }
@@ -315,17 +324,17 @@ public class Canvas extends Element implements AutoCloseable {
     if (focus instanceof TextBox) {
       for (Action action : TEXT_NAVIGATION_ACTIONS) {
         Input input = inputs.of(action);
-        if (input.transitionedOrRepeated()) {
+        if (input.pressedOrRepeated()) {
           inputRouter.dispatchFocusedAction(action, inputs);
         }
       }
       for (Action action : TEXT_EDIT_ACTIONS) {
         Input input = inputs.of(action);
-        if (input.transitionedOrRepeated()) {
+        if (input.pressedOrRepeated()) {
           inputRouter.dispatchFocusedAction(action, inputs);
         }
       }
-      if (inputs.of(UIActions.SUBMIT).transitioned()) {
+      if (inputs.of(UIActions.SUBMIT).pressed()) {
         inputRouter.dispatchFocusedAction(UIActions.SUBMIT, inputs);
       }
     }

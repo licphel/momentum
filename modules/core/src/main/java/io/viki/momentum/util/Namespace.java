@@ -24,6 +24,9 @@
 
 package io.viki.momentum.util;
 
+import io.viki.momentum.logging.Log;
+import io.viki.momentum.logging.Logger;
+
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -41,10 +44,16 @@ import java.util.concurrent.ConcurrentHashMap;
  * @see Identifier
  */
 public final class Namespace {
+  private static final Logger LOGGER = Log.getLogger();
   private static final ConcurrentHashMap<String, Namespace> CACHE = new ConcurrentHashMap<>();
   private static volatile Namespace fallback;
   /** Fallback namespace used when no specific namespace is known. */
   public static final Namespace UNKNOWN = of("unknown");
+  /**
+   * Strict mode disables implicit fallbacks and unknown namespace.
+   * We recommend to always turn on it, and maybe soon functions of fallback namespaces will be removed.
+   */
+  public static boolean useStrictMode = true;
 
   static {
     fallback = UNKNOWN;
@@ -73,6 +82,7 @@ public final class Namespace {
    */
   public static void setFallback(Namespace namespace) {
     fallback = namespace;
+    LOGGER.warn("Fallback namespace causes ambiguous semantic. Consider move to explicit declarations.");
   }
 
   /**

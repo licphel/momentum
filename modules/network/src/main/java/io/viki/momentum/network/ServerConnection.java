@@ -280,6 +280,8 @@ public final class ServerConnection implements ConnectionHost {
       try {
         entry.packet.handle(entry.connection, contextSup.get());
       } catch (RuntimeException exception) {
+        Log.getLogger("ServerConnection").warnExc("Packet handling failed for "
+            + entry.packet.getClass().getName() + " from " + entry.connection.id(), exception);
         entry.connection.close();
       }
     }
@@ -466,6 +468,12 @@ public final class ServerConnection implements ConnectionHost {
     @Override
     public void close() {
       channel.close();
+    }
+
+    @Override
+    public void close(Packet finalPacket) {
+      requireServerOutbound(finalPacket);
+      channel.writeAndFlush(finalPacket).addListener(ChannelFutureListener.CLOSE);
     }
 
     @Override

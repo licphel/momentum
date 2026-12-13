@@ -1,62 +1,48 @@
-# Instance-owned input
+# Input polling
 
-Each view owns an `InputSnapshot`. Bind actions on that snapshot; the GLFW backend
-forwards input changes and advances repeat timing once per poll. No global input
-instance is required.
+Each view owns an `InputSnapshot`. An `InputBindings` profile maps physical controls
+to logical actions on the input thread. Register actions before applying saved settings.
 
 ```java
-InputBinding move = input.binding("player.move",
-    BindingDefinition.of("player.move.keyboard", "<Keyboard>/d"),
-    BindingDefinition.of("player.move.gamepad", "<Gamepad>/leftStick/x"));
-
-boolean held = move.isDown();
-boolean pressed = move.transitioned();
-boolean released = move.released();
-float value = move.value();
+InputBindings bindings = new InputBindings();
+Action moveRight = new Action("player.moveRight");
+Input move = bindings.bind(moveRight,
+    BindingDefinition.of("move.keyboard", "<Keyboard>/d"),
+    BindingDefinition.of("move.gamepad", "<Gamepad>/leftStick/right"));
 ```
 
-Digital controls produce 0 or 1; signed axes retain their value in [-1, 1].
-Directional controls such as `<Gamepad>/leftStick/left` produce [0, 1]. Analog
-press/release thresholds have hysteresis; values remain available below the
-digital threshold. Queries do not consume transitions. A press followed by a
-release within one frame retains both edges until `clearFrameState()`.
+## Sampling and consumption
 
-An alternative's first control supplies its value; subsequent controls are chord
-requirements. Alternatives for one binding are OR-combined, retaining the value
-with greatest absolute magnitude. Bindings never consume controls.
-Use `binding.group("player")` and `input.setGroupEnabled("player", false)`
-to disable a group, or `binding.setEnabled(false)` for one binding.
-Groups belong to the snapshot, affect only logical bindings, and do not hide raw input.
+Poll devices, then call `bindings.update(snapshot, deltaSeconds)` with the elapsed
+time since the last poll. The returned binding is live. Its held state reflects
+the latest update, even when several polls precede a logic tick.
 
-Profiles store only overrides keyed by stable action IDs, not transient key
-state or device-slot numbers. Use `loadBindings(path)`, `saveBindings(path)`,
-`rebind(actionId, alternatives...)`, and `resetBinding(actionId)`. Overrides
-replace the action's complete alternative list, allowing added or removed keys.
-An empty list unbinds an action. Unknown action IDs survive unavailable mods.
+| Query | Meaning |
+| --- | --- |
+| `pressed()` | A press occurred since the last clear. |
+| `released()` | A release occurred since the last clear. |
+| `isDown()` | The control was held at the latest update. |
+| `repeated()` | A held control generated a repeat. |
+| `pressedOrRepeated()` | A press or repeat occurred. |
 
-`InputRebind` captures a chord, ignoring initially held controls until released.
-Apply the returned definition explicitly. Labels are caller-owned translations
-or glyphs via `BindingDefinition.displayText` and `ControlPath.translationKey`.
+A quick tap can leave both `pressed()` and `released()` true while `isDown()` is
+false. Use `pressed()` alone for a click. Use `isDown()` for continuous movement.
+The flags do not count multiple taps or record their order.
 
-Mapped gamepads use semantic paths such as `<Gamepad>/buttonSouth`; unmapped
-joysticks support `<Joystick>/button/0`, `<Joystick>/axis/0/negative`, and
-`<Joystick>/hat/0/up`. Device selection is automatic by default or explicit via
-`selectJoystick(slot)`. Slots are session-local.
+Queries do not consume input. A view created with `snapshot.makeView()` shares
+device state. Calling `markAccepted(input)` affects that view and its descendants.
+After all consumers finish, call `bindings.clearFrameState()` and
+`snapshot.clearFrameState()` to clear transient flags and deltas.
 
-All runtime objects are confined to the owning input thread. A custom backend
-updates the devices directly: `keyboard().onKeyChange`, `mouse().onButtonChange`,
-`mouse().onMove`, `mouse().onScroll`, and the gamepad/joystick setters.
-Device changes update logical bindings immediately; call `updateBindings(deltaSeconds)`
-once per frame to advance repeat timing. Finish the frame with
-`clearFrameState()`. On focus loss, call `onFocusChange(false)`.
+Raw device queries such as `snapshot.keyboard().isPressed(key)` read the physical
+state directly. They can change when the backend delivers new input.
 
-Raw polling is independent of bindings: `input.keyboard().isDown(key)`,
-`input.keyboard().isTransitioned(key)`, `input.keyboard().isReleased(key)`, and
-`input.keyboard().isRepeated(key)` inspect keyboard state directly.
-Use `input.mouse()` with `MouseButton` for buttons, pointer position and wheel.
-Gamepad buttons have down, transition and release queries on `gamepad()`. Unmapped
-joysticks expose those queries by button index on `joystick()`; axes and hats
-remain directly readable. Keyboard and mouse codes are separate types; old
-Snapshot polling adapters and Key wrappers have been removed.
+## Binding profiles
 
-Headless regression entry point: `io.viki.momentum.input.InputDemo`.
+Each definition describes one alternative. Its first control supplies the value
+and the remaining controls form a chord. Analog controls use separate press and
+release thresholds. Wheel bindings expose movement through `deltaX()` and `deltaY()`.
+
+`InputBindings.CODEC` stores binding definitions. Apply a saved profile with
+`bindings.rebind(settings)`. Unknown actions are ignored and missing actions keep
+their defaults. Existing references to bound inputs remain valid.

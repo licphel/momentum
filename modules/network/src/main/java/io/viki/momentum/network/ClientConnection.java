@@ -75,7 +75,7 @@ public final class ClientConnection implements ConnectionHost {
   private static final int MAX_PACKETS_PER_TICK = 512;
 
   private final EventLoopGroup group;
-  private final ConcurrentLinkedQueue<Packet> inbound;
+  private final ConcurrentLinkedQueue<InboundPacket> inbound;
   private final AtomicInteger queuedPackets = new AtomicInteger();
   private final ConcurrentLinkedQueue<Connection> connectEvents;
   private final ConcurrentLinkedQueue<Connection> disconnectEvents;
@@ -227,26 +227,27 @@ public final class ClientConnection implements ConnectionHost {
         cb.accept(s);
       }
     }
-    while ((s = disconnectEvents.poll()) != null) {
-      Consumer<Connection> cb = onDisconnected;
-      if (cb != null) {
-        cb.accept(s);
+    InboundPacket entry;
+    int processed = 0;
+    while (processed < MAX_PACKETS_PER_TICK && (entry = inbound.poll()) != null) {
+      queuedPackets.decrementAndGet();
+      processed++;
+      try {
+        entry.packet.handle(entry.connection, contextSup.get());
+      } catch (RuntimeException exception) {
+        Log.getLogger("ClientConnection").warnExc("Packet handling failed for "
+            + entry.packet.getClass().getName() + " from " + entry.connection.id(), exception);
+        entry.connection.close();
+        break;
       }
     }
 
-    Packet packet;
-    int processed = 0;
-    while (processed < MAX_PACKETS_PER_TICK && (packet = inbound.poll()) != null) {
-      queuedPackets.decrementAndGet();
-      processed++;
-      Connection sess = this.session;
-      if (sess != null) {
-        try {
-          packet.handle(sess, contextSup.get());
-        } catch (RuntimeException exception) {
-          sess.close();
-          break;
-        }
+    // The final packet and EOF may both arrive before the application processes either.
+    // Preserve the source session and publish disconnection only after queued packets drain.
+    if (inbound.isEmpty()) {
+      while ((s = disconnectEvents.poll()) != null) {
+        Consumer<Connection> cb = onDisconnected;
+        if (cb != null) cb.accept(s);
       }
     }
 
@@ -331,6 +332,8 @@ public final class ClientConnection implements ConnectionHost {
     return state != ConnectionState.DISCONNECTED;
   }
 
+  private record InboundPacket(Packet packet, Connection connection) { }
+
   private static class NettySession implements Connection {
     private final UUID id;
     private final Channel channel;
@@ -360,6 +363,14 @@ public final class ClientConnection implements ConnectionHost {
     @Override
     public void close() {
       channel.close();
+    }
+
+    @Override
+    public void close(Packet finalPacket) {
+      if (!finalPacket.flow().acceptedByServer()) {
+        throw new IllegalArgumentException("Client cannot send " + finalPacket.getClass().getSimpleName());
+      }
+      channel.writeAndFlush(finalPacket).addListener(ChannelFutureListener.CLOSE);
     }
 
     @Override
@@ -456,7 +467,7 @@ public final class ClientConnection implements ConnectionHost {
             return;
           }
           s.touch();
-          inbound.add(packet);
+          inbound.add(new InboundPacket(packet, s));
         } else {
           System.err.println("[momentum-net/client] dropped pre-handshake packet: " + packet);
         }

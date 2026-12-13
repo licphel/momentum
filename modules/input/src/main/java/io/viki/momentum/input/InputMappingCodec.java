@@ -15,7 +15,7 @@ import java.util.Map;
 @InternalApi
 final class InputMappingCodec implements Codec<HeadlessInputMapping> {
   private static final int DOWN = 1;
-  private static final int TRANSITIONED = 1 << 1;
+  private static final int PRESSED = 1 << 1;
   private static final int REPEATED = 1 << 2;
   private static final int RELEASED = 1 << 3;
   private static final int PERSISTENT = 1 << 4;
@@ -50,7 +50,7 @@ final class InputMappingCodec implements Codec<HeadlessInputMapping> {
    * @return packed state flags
    */
   private static int flags(Input input) {
-    return (input.isDown() ? DOWN : 0) | (input.transitioned() ? TRANSITIONED : 0)
+    return (input.isDown() ? DOWN : 0) | (input.pressed() ? PRESSED : 0)
         | (input.repeated() ? REPEATED : 0) | (input.released() ? RELEASED : 0)
         | (input.persistent() ? PERSISTENT : 0) | (input.value() != 0 ? VALUE : 0)
         | (input.x() != 0 ? X : 0) | (input.y() != 0 ? Y : 0)
@@ -67,7 +67,7 @@ final class InputMappingCodec implements Codec<HeadlessInputMapping> {
   private static Input state(int f, float value, double x, double y,
                              double deltaX, double deltaY) {
     return new HeadlessInputMapping.Snapshot(value,
-        (f & DOWN) != 0, (f & TRANSITIONED) != 0, (f & REPEATED) != 0, (f & RELEASED) != 0,
+        (f & DOWN) != 0, (f & PRESSED) != 0, (f & REPEATED) != 0, (f & RELEASED) != 0,
         x, y, deltaX, deltaY, (f & PERSISTENT) != 0);
   }
 

@@ -69,6 +69,9 @@ public record Identifier(Namespace namespace, String path) {
     if (colon == full.length() - 1) {
       throw new IllegalArgumentException("Identifier has empty path: '" + full + "'");
     }
+    if (Namespace.useStrictMode && Namespace.UNKNOWN == namespace) {
+      throw new IllegalArgumentException("Identifier has unknown namespace: '" + full + "'");
+    }
 
     String pathPart = full.substring(colon + 1);
     return new Identifier(namespace, pathPart);

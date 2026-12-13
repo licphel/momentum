@@ -132,7 +132,7 @@ final class InputRouter implements AutoCloseable {
   void updatePointerButtons(InputSnapshot input) {
     purgeDetachedReferences();
     var mouse = input.mouse();
-    if (mouse.isTransitioned(MouseButton.LEFT) && mouse.isDown(MouseButton.LEFT)) {
+    if (mouse.isPressed(MouseButton.LEFT) && mouse.isDown(MouseButton.LEFT)) {
       endDrag();
       dragTarget = hoveredElement;
       for (Element current = hoveredElement; current != null && current != canvas; current = current.parent()) {

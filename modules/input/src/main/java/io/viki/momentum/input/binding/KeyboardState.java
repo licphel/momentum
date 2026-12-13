@@ -68,9 +68,9 @@ public final class KeyboardState {
    * Tests whether a key was pressed during the current frame.
    *
    * @param key key to query
-   * @return whether the key transitioned to held
+   * @return whether the key was pressed
    */
-  public boolean isTransitioned(KeyCode key) {
+  public boolean isPressed(KeyCode key) {
     return pressed.contains(key);
   }
 
@@ -78,7 +78,7 @@ public final class KeyboardState {
    * Tests whether a key was released during the current frame.
    *
    * @param key key to query
-   * @return whether the key transitioned to released
+   * @return whether the key was released
    */
   public boolean isReleased(KeyCode key) {
     return released.contains(key);

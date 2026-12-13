@@ -40,7 +40,7 @@ import java.util.stream.Stream;
  *
  * @param <T> registry type
  */
-public abstract class AbstractRegistry<T extends RegistryEntry> implements Registry<T> {
+public abstract class AbstractRegistry<T extends RegistryEntry<?>> implements Registry<T> {
   private final Identifier key;
   private final Map<Identifier, T> byId = new LinkedHashMap<>();
   private final Map<T, Identifier> byValue = new IdentityHashMap<>();

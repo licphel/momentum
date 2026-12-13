@@ -94,9 +94,9 @@ public final class GamepadState {
    * Tests whether a button was pressed during the current frame.
    *
    * @param button button to query
-   * @return whether the button transitioned to held
+   * @return whether the button was pressed
    */
-  public boolean isTransitioned(GamepadButton button) {
+  public boolean isPressed(GamepadButton button) {
     return (pressed & 1 << button.ordinal()) != 0;
   }
 
@@ -114,7 +114,7 @@ public final class GamepadState {
    * Tests whether a button was released during the current frame.
    *
    * @param button button to query
-   * @return whether the button transitioned to released
+   * @return whether the button was released
    */
   public boolean isReleased(GamepadButton button) {
     return (released & 1 << button.ordinal()) != 0;

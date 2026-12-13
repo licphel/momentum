@@ -60,9 +60,21 @@ public interface Connection {
   void send(Packet packet);
 
   /**
-   * Initiates a graceful close of this session, sending any pending data before shutting down the underlying channel.
+   * Initiates closing this session. Use {@link #close(Packet)} when a final message must be flushed first.
    */
   void close();
+
+  /**
+   * Sends a final packet, then closes after its write completes (including write failure).
+   * Asynchronous transports must override this synchronous fallback. Completion means transport flush,
+   * not confirmation that the remote application handled the packet. This operation is thread-safe.
+   *
+   * @param finalPacket final message, subject to the direction restrictions of {@link #send(Packet)}
+   */
+  default void close(Packet finalPacket) {
+    send(finalPacket);
+    close();
+  }
 
   /**
    * Reports whether the session is currently able to carry data.
@@ -97,14 +109,21 @@ public interface Connection {
    */
   long lastActivityTime();
 
-  /** Encoded transport bytes submitted since connection creation, including framing, excluding TCP/IP. */
+  /**
+   * Encoded transport bytes submitted since connection creation, including framing, excluding TCP/IP.
+   *
+   * @return sent byte count
+   */
   default long sentBytes() {
     return 0L;
   }
 
-  /** Encoded transport bytes received since connection creation. In-process connections have no wire bytes. */
+  /**
+   * Encoded transport bytes received since connection creation. In-process connections have no wire bytes.
+   *
+   * @return received byte count
+   */
   default long receivedBytes() {
     return 0L;
   }
-
 }

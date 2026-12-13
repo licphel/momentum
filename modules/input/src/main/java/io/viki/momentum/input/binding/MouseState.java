@@ -86,9 +86,9 @@ public final class MouseState {
    * Tests whether a mouse button was pressed during the current frame.
    *
    * @param button button to query
-   * @return whether the button transitioned to held
+   * @return whether the button was pressed
    */
-  public boolean isTransitioned(MouseButton button) {
+  public boolean isPressed(MouseButton button) {
     return (pressed & 1 << button.ordinal()) != 0;
   }
 
@@ -106,7 +106,7 @@ public final class MouseState {
    * Tests whether a mouse button was released during the current frame.
    *
    * @param button button to query
-   * @return whether the button transitioned to released
+   * @return whether the button was released
    */
   public boolean isReleased(MouseButton button) {
     return (released & 1 << button.ordinal()) != 0;

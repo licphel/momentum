@@ -27,22 +27,17 @@ package io.viki.momentum.tag;
 import io.viki.momentum.util.Identifier;
 import io.viki.momentum.util.InternalApi;
 
-import java.util.Collection;
-import java.util.HashSet;
+import java.util.Collections;
 import java.util.Set;
-import java.util.stream.Stream;
 
 @InternalApi
 class SimpleTag<T> implements Tag<T> {
-  final Identifier key;
-  final Set<Identifier> idsWithoutRefs;
-  final Set<Identifier> tagRefs;
-  final Set<T> resolvedEntries = new HashSet<>();
+  private final Identifier key;
+  private final Set<T> entries;
 
-  SimpleTag(Identifier key, Set<Identifier> idsWithoutRefs, Set<Identifier> tagRefs) {
+  SimpleTag(Identifier key, Set<T> entries) {
     this.key = key;
-    this.idsWithoutRefs = idsWithoutRefs;
-    this.tagRefs = tagRefs;
+    this.entries = Collections.unmodifiableSet(entries);
   }
 
   @Override
@@ -50,24 +45,13 @@ class SimpleTag<T> implements Tag<T> {
     return key;
   }
 
-  @SuppressWarnings("all")
   @Override
-  public boolean contains(Object value) {
-    return resolvedEntries.contains(value);
+  public boolean contains(T value) {
+    return entries.contains(value);
   }
 
   @Override
-  public Collection<T> values() {
-    return resolvedEntries;
-  }
-
-  @Override
-  public Stream<T> stream() {
-    return resolvedEntries.stream();
-  }
-
-  @Override
-  public String toString() {
-    return "Tag[" + key + ", entries=" + resolvedEntries.size() + "]";
+  public Set<T> values() {
+    return entries;
   }
 }

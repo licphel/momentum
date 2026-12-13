@@ -183,7 +183,9 @@ public final class InputBindings implements InputMapping {
   }
 
   /**
-   * Advances every binding using the current input snapshot.
+   * Samples the current physical controls. Changes to the devices after this call become
+   * visible to mapped actions on the next update. Press and release flags accumulate across
+   * updates until {@link #clearFrameState()} and may both be true for a short tap.
    *
    * @param snapshot     current physical input state
    * @param deltaSeconds elapsed time since the previous update
@@ -287,7 +289,7 @@ public final class InputBindings implements InputMapping {
     }
 
     @Override
-    public boolean transitioned() {
+    public boolean pressed() {
       return pressed;
     }
 

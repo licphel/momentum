@@ -54,7 +54,7 @@ public interface Tag<T> {
    * @param value the entry to test
    * @return {@code true} if the entry is in this tag
    */
-  boolean contains(Object value);
+  boolean contains(T value);
 
   /**
    * Returns the values of this tag.
@@ -70,5 +70,7 @@ public interface Tag<T> {
    *
    * @return a stream of resolved entries
    */
-  Stream<T> stream();
+  default Stream<T> stream() {
+    return values().stream();
+  }
 }

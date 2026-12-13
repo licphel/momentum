@@ -34,7 +34,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Plays an {@link Animation} and reports its frame anchors in world coordinates. */
+/**
+ * Plays an {@link Animation} and reports its frame anchors in world coordinates.
+ */
 public final class AnimatedTexture implements Drawable2D {
   private final Animation animation;
   private final Map<Color, AnchorCallback> colorCallbacks = new LinkedHashMap<>();

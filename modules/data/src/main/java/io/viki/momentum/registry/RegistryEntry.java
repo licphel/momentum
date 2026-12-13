@@ -28,13 +28,33 @@ import io.viki.momentum.tag.Tag;
 import io.viki.momentum.util.Identifier;
 import io.viki.momentum.util.PaletteCandidate;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 
 /**
  * An object that carries its own registry metadata, so it can know its
  * identifier and registration index without consulting the registry.
+ *
+ * @param <T> the concrete type
  */
-public interface RegistryEntry extends PaletteCandidate {
+public interface RegistryEntry<T extends RegistryEntry<T>> extends PaletteCandidate, Tag<T> {
+  @Override
+  default Identifier key() {
+    return registryId();
+  }
+
+  @Override
+  default boolean contains(T value) {
+    return this == value;
+  }
+
+  @Override
+  @SuppressWarnings("unchecked")
+  default Collection<T> values() {
+    return List.of((T) this);
+  }
+
   /**
    * Returns the metadata holding this object's assigned identifier and index.
    *
@@ -74,18 +94,9 @@ public interface RegistryEntry extends PaletteCandidate {
    * @param tag the tag to test membership in
    * @return {@code true} if the tag contains this object
    */
-  default boolean is(Tag<?> tag) {
-    return tag.contains(this);
-  }
-
-  /**
-   * Tests whether this object is the given instance.
-   *
-   * @param t the instance to compare against
-   * @return {@code true} if both refer to the same object
-   */
-  default boolean is(Object t) {
-    return this == t;
+  @SuppressWarnings("unchecked")
+  default boolean is(Tag<? super T> tag) {
+    return tag.contains((T) this);
   }
 
   @Override

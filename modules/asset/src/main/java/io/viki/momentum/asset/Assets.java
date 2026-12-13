@@ -94,9 +94,10 @@ public final class Assets {
    * @param type resource type
    * @param <T>  resource type
    * @return stored asset, fallback, or null
+   * @throws NullPointerException if the fallback type is null or undefined value
    */
   @SuppressWarnings("all")
-  public static <T> @Nullable T getOrDefault(Identifier id, Class<T> type) {
+  public static <T> T getOrDefault(Identifier id, Class<T> type) {
     Entry entry = STORE.get(id);
     if (entry != null) {
       T value = type.cast(entry.values.getOrDefault(type, null));
@@ -104,7 +105,10 @@ public final class Assets {
         return value;
       }
     }
-    return AssetFallback.contains(type) ? AssetFallback.get(type) : null;
+    if (AssetFallback.contains(type)) {
+      return AssetFallback.get(type);
+    }
+    throw new NullPointerException("Cannot get default value for type " + type);
   }
 
   /**

@@ -5,4 +5,5 @@ plugins {
 dependencies {
   api project(':momentum-core')
   api project(':momentum-codec')
+  api project(':momentum-jsonm')
 }

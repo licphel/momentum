@@ -40,7 +40,7 @@ import java.util.stream.Stream;
  *
  * @param <T> registry type
  */
-public class IndirectRegistry<T extends RegistryEntry> extends AbstractRegistry<T> {
+public class IndirectRegistry<T extends RegistryEntry<?>> extends AbstractRegistry<T> {
   private static final ThreadLocal<ArrayDeque<String>> RESOLUTION_PATH = ThreadLocal.withInitial(ArrayDeque::new);
 
   private final Map<Identifier, Entry> entries = new LinkedHashMap<>();

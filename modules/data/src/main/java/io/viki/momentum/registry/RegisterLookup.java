@@ -92,7 +92,7 @@ public final class RegisterLookup {
    * @return the registry, or {@code null} when the key is unknown
    */
   @SuppressWarnings("unchecked")
-  public synchronized <T extends RegistryEntry> @Nullable Registry<T> get(Identifier key) {
+  public synchronized <T extends RegistryEntry<?>> @Nullable Registry<T> get(Identifier key) {
     return (Registry<T>) registries.get(key);
   }
 
@@ -119,12 +119,12 @@ public final class RegisterLookup {
    * @return the registry, or {@code null} when the key is unknown
    * @throws ClassCastException if an existing entry has another type
    */
-  public synchronized <T extends RegistryEntry> @Nullable Registry<T> get(Identifier key, Class<T> entryType) {
+  public synchronized <T extends RegistryEntry<?>> @Nullable Registry<T> get(Identifier key, Class<T> entryType) {
     Registry<?> raw = registries.get(key);
     if (raw == null) {
       return null;
     }
-    for (RegistryEntry entry : raw) {
+    for (RegistryEntry<?> entry : raw) {
       if (!entryType.isInstance(entry)) {
         throw new ClassCastException("Registry '" + key + "' contains "
             + entry.getClass().getName() + ", expected " + entryType.getName());
@@ -144,7 +144,7 @@ public final class RegisterLookup {
    * @throws IllegalArgumentException if the key is unknown
    */
   @SuppressWarnings("unchecked")
-  public synchronized <T extends RegistryEntry> Registry<T> require(Identifier key) {
+  public synchronized <T extends RegistryEntry<?>> Registry<T> require(Identifier key) {
     Registry<T> registry = (Registry<T>) registries.get(key);
     if (registry == null) {
       throw new IllegalArgumentException("Unknown registry: " + key);
@@ -162,7 +162,7 @@ public final class RegisterLookup {
    * @throws IllegalArgumentException if the key is unknown
    * @throws ClassCastException if an existing entry has another type
    */
-  public <T extends RegistryEntry> Registry<T> require(Identifier key, Class<T> entryType) {
+  public <T extends RegistryEntry<?>> Registry<T> require(Identifier key, Class<T> entryType) {
     Registry<T> registry = get(key, entryType);
     if (registry == null) {
       throw new IllegalArgumentException("Unknown registry: " + key);

@@ -110,7 +110,7 @@ public final class VirtualMouse {
    */
   private void applyButton(MouseButton button, Input input) {
     int bit = 1 << button.ordinal();
-    if (input.transitioned()) {
+    if (input.pressed()) {
       pressed |= bit;
     }
     if (input.repeated()) {
@@ -162,7 +162,7 @@ public final class VirtualMouse {
    * @param button button to query
    * @return {@code true} when a press transition occurred
    */
-  public boolean isTransitioned(MouseButton button) {
+  public boolean isPressed(MouseButton button) {
     return (pressed & 1 << button.ordinal()) != 0;
   }
 

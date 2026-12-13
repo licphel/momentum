@@ -37,7 +37,7 @@ import java.util.function.Supplier;
  *
  * @param <T> registry type
  */
-public class DirectRegistry<T extends RegistryEntry> extends AbstractRegistry<T> {
+public class DirectRegistry<T extends RegistryEntry<?>> extends AbstractRegistry<T> {
   /**
    * Creates a new unfrozen registry.
    *

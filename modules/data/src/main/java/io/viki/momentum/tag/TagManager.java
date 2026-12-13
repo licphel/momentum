@@ -26,7 +26,8 @@ package io.viki.momentum.tag;
 
 import io.viki.momentum.codec.nbt.CompoundNBT;
 import io.viki.momentum.codec.nbt.ListNBT;
-import io.viki.momentum.codec.nbt.NBT;
+import io.viki.momentum.codec.nbt.primitives.StringNBT;
+import io.viki.momentum.jsonm.Jsonm;
 import io.viki.momentum.registry.Registry;
 import io.viki.momentum.registry.RegistryEntry;
 import io.viki.momentum.util.Identifier;
@@ -36,183 +37,171 @@ import java.util.*;
 import java.util.function.Function;
 
 /**
- * Manages all tags for a specific registry.
+ * Collects named groups of entries from one registry and resolves their membership together.
+ * A definition may reference a tag loaded later. {@link #resolve()} expands these references
+ * through {@link Jsonm} before exposing the resulting tags to readers.
  *
- * <p>Tags are loaded from data files in the
- * {@code data/<namespace>/tags/<registry_path>/<tag_name>.json} format.
- * Each tag file contains a {@code "values"} list of entry identifiers.
- * An entry prefixed with {@code #} references another tag.
+ * <p>In both {@code values} and {@code mappings}, an unqualified entry name or
+ * {@code #} reference inherits the namespace of the tag declaring it. Explicit namespaces
+ * are preserved. Each referenced tag resolves its own names in its own namespace.
+ * References use exact tag identifiers without a document extension being appended.
  *
- * <p>Tag maps use a {@code "mappings"} object instead of {@code "values"},
- * associating each entry identifier with a value:
- * <pre>{@code {"mappings": {"momentum:stone": 5, "#momentum:natural_blocks": 10}}}</pre>
+ * <p>Confine loading and resolution to one thread. Safely publish the resolved manager
+ * before reading it from other threads.
  *
- * <p>After all tags are loaded, call {@link #resolve()} to compute the
- * fully resolved entry sets (flattening tag references).
- *
- * @param <T> the registry entry type
+ * @param <T> the registry entry type shared by all tags
  */
-public final class TagManager<T extends RegistryEntry> {
+public final class TagManager<T extends RegistryEntry<?>> {
   private final Registry<T> registry;
-  private final Map<Identifier, SimpleTag<T>> tags = new LinkedHashMap<>();
+  private final Map<Identifier, Jsonm.Source> sources = new LinkedHashMap<>();
+  private final Map<Identifier, Function<Jsonm, Tag<T>>> mappings = new LinkedHashMap<>();
+  private Map<Identifier, Tag<T>> tags = Map.of();
   private boolean resolved;
 
   /**
-   * Creates a tag manager for the given registry.
+   * Creates an empty manager. Populate the registry before resolving the definitions.
    *
-   * @param registry the registry to resolve entries against
+   * @param registry the registry supplying tag members
    */
   public TagManager(Registry<T> registry) {
     this.registry = registry;
   }
 
+  private static Identifier resolveId(Identifier key, String name) {
+    return name.contains(":") ? Identifier.of(name) : key.namespace().resolve(name);
+  }
+
   /**
-   * Loads a tag from a compound tag parsed from a JSON data file.
+   * Replaces the definition for a key with the tag's {@code values} list.
+   * An absent list defines an empty tag. See {@link #load(Identifier, ListNBT)} for name resolution.
    *
-   * <p>The expected format is:
-   * <pre>{@code {"values": ["momentum:stone", "#momentum:natural_blocks"]}}</pre>
-   *
-   * @param key the tag key (derived from the file path)
-   * @param tag the compound tag containing the {@code "values"} list
+   * @param key the tag name and default namespace
+   * @param tag the tag document
+   * @throws IllegalArgumentException if a list element is not a string or names an invalid identifier
+   * @throws IllegalStateException if resolution has completed
    */
   public void load(Identifier key, CompoundNBT tag) {
-    if (resolved) {
-      throw new IllegalStateException("Cannot load tags after resolution");
-    }
-    ListNBT values = tag.getList("values").orElse(null);
-    if (values == null) {
-      tags.put(key, new SimpleTag<>(key, Set.of(), Set.of()));
-      return;
-    }
-    Set<Identifier> directIds = new LinkedHashSet<>();
-    Set<Identifier> tagRefs = new LinkedHashSet<>();
-    for (int i = 0; i < values.size(); i++) {
-      String raw = values.getString(i, "");
-      if (raw.isBlank()) {
-        continue;
-      }
-      if (raw.startsWith("#")) {
-        tagRefs.add(Identifier.of(raw.substring(1)));
-      } else {
-        directIds.add(Identifier.of(raw));
-      }
-    }
-    tags.put(key, new SimpleTag<>(key, Collections.unmodifiableSet(directIds),
-        Collections.unmodifiableSet(tagRefs)));
+    load(key, tag.getList("values", ListNBT.EMPTY));
   }
 
   /**
-   * Loads a tag map from a compound tag parsed from a JSON data file.
+   * Defines a group of registry entries, replacing any previous definition for this key.
+   * A leading {@code #} refers to another tag. Unqualified names inherit the defining tag's
+   * namespace. Direct entries precede expanded references, with duplicates counted once.
    *
-   * <p>The expected format is:
-   * <pre>{@code {"mappings": {"momentum:stone": 5, "#momentum:natural_blocks": 10}}}</pre>
-   *
-   * <p>Each key in the {@code "mappings"} object is an entry identifier
-   * (or tag reference prefixed with {@code #}). The value is converted
-   * using the supplied {@code valueExtractor}.
-   *
-   * @param key            the tag key
-   * @param tag            the compound tag containing {@code "mappings"}
-   * @param valueExtractor converts a raw NBT value to type {@code V}
-   * @param <V>            the mapped value type
+   * @param key the tag name and default namespace
+   * @param values the entry and tag names to resolve
+   * @throws IllegalArgumentException if an element is not a string or names an invalid identifier
+   * @throws IllegalStateException if resolution has completed
    */
-  public <V> void loadMap(Identifier key, CompoundNBT tag,
-                          Function<Object, V> valueExtractor) {
+  public void load(Identifier key, ListNBT values) {
     if (resolved) {
-      throw new IllegalStateException("Cannot load tags after resolution");
+      throw new IllegalStateException("Already resolved " + key);
     }
-    CompoundNBT mappingsTag = tag.getCompound("mappings").orElse(null);
-    if (mappingsTag == null) {
-      tags.put(key, new SimpleTagMap<>(key, Map.of(), Map.of()));
-      return;
-    }
-    Map<Identifier, V> rawMappings = new LinkedHashMap<>();
-    Map<Identifier, V> tagRefMappings = new LinkedHashMap<>();
-    for (Map.Entry<String, NBT> entry : mappingsTag.entrySet()) {
-      String rawKey = entry.getKey();
-      if (rawKey.isBlank()) {
-        continue;
+    var entries = new ListNBT();
+    var references = new ArrayList<Identifier>();
+    for (var value : values) {
+      if (!(value instanceof StringNBT text)) {
+        throw new IllegalArgumentException("Expected entry ID in " + key);
       }
-
-      // Unwrap to the raw boxed value the extractor expects (Integer, String, ...)
-      Object obj = entry.getValue().asObject();
-      if (obj != null) {
-        V value = valueExtractor.apply(obj);
-
-        if (rawKey.startsWith("#")) {
-          tagRefMappings.put(Identifier.of(rawKey.substring(1)), value);
-        } else {
-          rawMappings.put(Identifier.of(rawKey), value);
-        }
+      String name = text.get();
+      if (name.startsWith("#")) {
+        references.add(resolveId(key, name.substring(1)));
+      } else {
+        entries.add(new StringNBT(resolveId(key, name).toString()));
       }
     }
-    tags.put(key, new SimpleTagMap<>(key,
-        Collections.unmodifiableMap(rawMappings),
-        Collections.unmodifiableMap(tagRefMappings)));
+    sources.put(key, Jsonm.concat(entries, references));
+    mappings.remove(key);
   }
 
   /**
-   * Resolves all loaded tags, computing the full entry sets including
-   * transitive tag references.
+   * Defines a tag whose members carry values from the document's {@code mappings} object.
+   * Each {@code #} reference assigns its own value to every member of the referenced tag.
+   * Referenced groups override direct assignments, and later groups win on overlap.
+   * Values are converted during loading, so members of a group share the converted value.
    *
-   * <p>After this call, no more tags may be loaded. Circular tag
-   * references are detected and skipped. Tag map mappings are also
-   * resolved against the registry.
+   * @param <V> the mapped value type
+   * @param key the tag name and default namespace
+   * @param tag the document mapping entry or tag names to values
+   * @param extractor converts each non-null mapping value
+   * @throws IllegalArgumentException if a mapping key names an invalid identifier
+   * @throws IllegalStateException if resolution has completed
+   */
+  public <V> void loadMap(Identifier key, CompoundNBT tag, Function<Object, V> extractor) {
+    if (resolved) {
+      throw new IllegalStateException("Already resolved " + key);
+    }
+    var direct = new LinkedHashMap<Identifier, V>();
+    var refs = new LinkedHashMap<Identifier, V>();
+    var keys = new ListNBT();
+    for (var entry : tag.getCompound("mappings", CompoundNBT.EMPTY)) {
+      Object raw = entry.getValue().asObject();
+      if (raw == null) {
+        continue;
+      }
+      String name = entry.getKey();
+      keys.add(new StringNBT(name));
+      if (name.startsWith("#")) {
+        refs.put(resolveId(key, name.substring(1)), extractor.apply(raw));
+      } else {
+        direct.put(resolveId(key, name), extractor.apply(raw));
+      }
+    }
+    load(key, keys);
+    mappings.put(key, compiler -> {
+      var result = new LinkedHashMap<T, V>();
+      direct.forEach((id, value) -> {
+        T entry = registry.get(id);
+        if (entry != null) {
+          result.put(entry, value);
+        }
+      });
+      refs.forEach((id, value) -> members(compiler, id).forEach(entry -> result.put(entry, value)));
+      return new SimpleTagMap<>(key, result);
+    });
+  }
+
+  /**
+   * Collects distinct registered members in expansion order. Unknown entry IDs contribute no members.
+   *
+   * @param compiler the expansion context for the pending definitions
+   * @param key the tag to expand
+   * @return the registered entries in first-occurrence order
+   * @throws IllegalArgumentException if a reference is missing or cyclic
+   */
+  private Set<T> members(Jsonm compiler, Identifier key) {
+    var entries = new LinkedHashSet<T>();
+    for (var value : (ListNBT) compiler.expand(key)) {
+      T entry = registry.get(Identifier.of(((StringNBT) value).get()));
+      if (entry != null) {
+        entries.add(entry);
+      }
+    }
+    return entries;
+  }
+
+  /**
+   * Resolves all pending definitions and closes the manager to further loading on success.
+   * Unknown registry entries are skipped. Missing tags and cycles fail the entire resolution,
+   * leaving definitions available for correction. Repeated calls after success have no effect.
+   *
+   * @throws IllegalArgumentException if a referenced tag is undefined or references form a cycle
    */
   public void resolve() {
     if (resolved) {
       return;
     }
+    var compiler = new Jsonm(id -> Objects.requireNonNull(sources.get(id), "Unknown tag " + id));
+    var result = new LinkedHashMap<Identifier, Tag<T>>();
+    for (Identifier key : sources.keySet()) {
+      var mapping = mappings.get(key);
+      result.put(key, mapping == null ? new SimpleTag<>(key, members(compiler, key)) : mapping.apply(compiler));
+    }
+    tags = Collections.unmodifiableMap(result);
+    sources.clear();
+    mappings.clear();
     resolved = true;
-    Set<Identifier> visiting = new HashSet<>();
-    for (SimpleTag<T> tag : tags.values()) {
-      resolveTag(tag, visiting);
-    }
-    for (SimpleTag<T> tag : tags.values()) {
-      if (tag instanceof SimpleTagMap<T, ?> tagMap) {
-        resolveMappings(tagMap);
-      }
-    }
-  }
-
-  private void resolveTag(SimpleTag<T> tag, Set<Identifier> visiting) {
-    if (!visiting.add(tag.key)) {
-      // Circular reference — skip
-      return;
-    }
-    Set<T> entries = new LinkedHashSet<>();
-    for (Identifier id : tag.idsWithoutRefs) {
-      T value = registry.get(id);
-      if (value != null) {
-        entries.add(value);
-      }
-    }
-    for (Identifier ref : tag.tagRefs) {
-      SimpleTag<T> refTag = tags.get(ref);
-      if (refTag != null) {
-        resolveTag(refTag, visiting);
-        entries.addAll(refTag.resolvedEntries);
-      }
-    }
-    tag.resolvedEntries.addAll(entries);
-    visiting.remove(tag.key);
-  }
-
-  private <V> void resolveMappings(SimpleTagMap<T, V> tagMap) {
-    for (Map.Entry<Identifier, V> entry : tagMap.rawMappings.entrySet()) {
-      T registryValue = registry.get(entry.getKey());
-      if (registryValue != null) {
-        tagMap.resolvedMappings.put(registryValue, entry.getValue());
-      }
-    }
-    for (Map.Entry<Identifier, V> ref : tagMap.tagRefMappings.entrySet()) {
-      SimpleTag<T> refTag = tags.get(ref.getKey());
-      if (refTag != null) {
-        for (T refEntry : refTag.resolvedEntries) {
-          tagMap.resolvedMappings.put(refEntry, ref.getValue());
-        }
-      }
-    }
   }
 
   /**

@@ -22,7 +22,7 @@ public final class HeadlessInputMapping implements InputMapping {
   static Input copy(Input input) {
     return new Snapshot(input.value(),
         input.isDown(),
-        input.transitioned(),
+        input.pressed(),
         input.repeated(),
         input.released(),
         input.x(),
@@ -59,7 +59,7 @@ public final class HeadlessInputMapping implements InputMapping {
   record Snapshot(
       float value,
       boolean isDown,
-      boolean transitioned,
+      boolean pressed,
       boolean repeated,
       boolean released,
       double x,

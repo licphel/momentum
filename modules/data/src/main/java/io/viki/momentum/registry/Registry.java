@@ -44,7 +44,7 @@ import java.util.stream.Stream;
  *
  * @param <T> the type of entries stored in this registry
  */
-public interface Registry<T extends RegistryEntry> extends Palette<T>, Iterable<T> {
+public interface Registry<T extends RegistryEntry<?>> extends Palette<T>, Iterable<T> {
   /**
    * Returns the identifier under which this registry itself is registered.
    *

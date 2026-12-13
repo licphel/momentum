@@ -176,8 +176,8 @@ final class InputSnapshotRoot implements InputSnapshot {
       }
 
       @Override
-      public boolean transitioned() {
-        return keyboard.isTransitioned(key);
+      public boolean pressed() {
+        return keyboard.isPressed(key);
       }
 
       @Override
@@ -212,8 +212,8 @@ final class InputSnapshotRoot implements InputSnapshot {
       }
 
       @Override
-      public boolean transitioned() {
-        return mouse.isTransitioned(key);
+      public boolean pressed() {
+        return mouse.isPressed(key);
       }
 
       @Override
@@ -248,8 +248,8 @@ final class InputSnapshotRoot implements InputSnapshot {
       }
 
       @Override
-      public boolean transitioned() {
-        return gamepad.isTransitioned(key);
+      public boolean pressed() {
+        return gamepad.isPressed(key);
       }
 
       @Override
@@ -291,8 +291,8 @@ final class InputSnapshotRoot implements InputSnapshot {
       }
 
       @Override
-      public boolean transitioned() {
-        return joystick(slot).isTransitioned(index);
+      public boolean pressed() {
+        return joystick(slot).isPressed(index);
       }
 
       @Override

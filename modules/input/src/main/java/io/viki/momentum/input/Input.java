@@ -65,9 +65,9 @@ public interface Input {
       }
 
       @Override
-      public boolean transitioned() {
+      public boolean pressed() {
         for (Input input : inputs) {
-          if (input.transitioned()) {
+          if (input.pressed()) {
             return true;
           }
         }
@@ -124,7 +124,7 @@ public interface Input {
   }
 
   /**
-   * Returns whether the input is currently held.
+   * Returns the latest sampled held state. A completed tap leaves this false.
    *
    * @return {@code true} when the input is held
    */
@@ -133,11 +133,11 @@ public interface Input {
   }
 
   /**
-   * Returns whether the input transitioned to held during this frame.
+   * Returns whether a press occurred this frame, even if the input was later released.
    *
    * @return {@code true} when a press transition occurred
    */
-  default boolean transitioned() {
+  default boolean pressed() {
     return false;
   }
 
@@ -151,16 +151,16 @@ public interface Input {
   }
 
   /**
-   * Returns whether the input transitioned to held or repeated during this frame.
+   * Returns whether the input was pressed or repeated during this frame.
    *
    * @return {@code true} when a press or repeat event occurred
    */
-  default boolean transitionedOrRepeated() {
-    return transitioned() || repeated();
+  default boolean pressedOrRepeated() {
+    return pressed() || repeated();
   }
 
   /**
-   * Returns whether the input transitioned to released during this frame.
+   * Returns whether a release occurred this frame. Both this and {@link #pressed()} can be true.
    *
    * @return {@code true} when a release transition occurred
    */

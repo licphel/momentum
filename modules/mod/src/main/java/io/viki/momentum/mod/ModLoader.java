@@ -25,6 +25,7 @@
 package io.viki.momentum.mod;
 
 import io.viki.momentum.event.EventBus;
+import io.viki.momentum.logging.Log;
 import io.viki.momentum.math.util.Mutil;
 import io.viki.momentum.util.Namespace;
 import io.viki.momentum.util.SemanticVersion;
@@ -234,6 +235,9 @@ public final class ModLoader {
       }
       Mod entrypoint = result;
       validateMod(entrypoint, jarPath);
+
+      InternalApiScanner.scan(jarPath, classLoader, message -> Log.getLogger(ModLoader.class.getSimpleName())
+          .warn("Mod '" + entrypoint.modId() + "' (" + jarPath + "): " + message));
 
       return register(entrypoint, jarPath, classLoader);
     } catch (RuntimeException e) {

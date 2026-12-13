@@ -223,10 +223,10 @@ public final class ControlPath {
    */
   boolean pressed(InputSnapshot input) {
     return switch (device) {
-      case KEYBOARD -> input.key(KEYS[index]).transitioned();
-      case MOUSE -> input.button(MouseButton.fromIndex(index)).transitioned();
-      case GAMEPAD_BUTTON -> input.button(BUTTONS[index]).transitioned();
-      case JOYSTICK_BUTTON -> input.joystick().isTransitioned(index);
+      case KEYBOARD -> input.key(KEYS[index]).pressed();
+      case MOUSE -> input.button(MouseButton.fromIndex(index)).pressed();
+      case GAMEPAD_BUTTON -> input.button(BUTTONS[index]).pressed();
+      case JOYSTICK_BUTTON -> input.joystick().isPressed(index);
       default -> false;
     };
   }
