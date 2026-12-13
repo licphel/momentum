@@ -41,7 +41,7 @@ import java.util.function.Function;
  * A definition may reference a tag loaded later. {@link #resolve()} expands these references
  * through {@link Jsonm} before exposing the resulting tags to readers.
  *
- * <p>In both {@code values} and {@code mappings}, an unqualified entry name or
+ * <p>In both list and object roots, an unqualified entry name or
  * {@code #} reference inherits the namespace of the tag declaring it. Explicit namespaces
  * are preserved. Each referenced tag resolves its own names in its own namespace.
  * References use exact tag identifiers without a document extension being appended.
@@ -69,19 +69,6 @@ public final class TagManager<T extends RegistryEntry<?>> {
 
   private static Identifier resolveId(Identifier key, String name) {
     return name.contains(":") ? Identifier.of(name) : key.namespace().resolve(name);
-  }
-
-  /**
-   * Replaces the definition for a key with the tag's {@code values} list.
-   * An absent list defines an empty tag. See {@link #load(Identifier, ListNBT)} for name resolution.
-   *
-   * @param key the tag name and default namespace
-   * @param tag the tag document
-   * @throws IllegalArgumentException if a list element is not a string or names an invalid identifier
-   * @throws IllegalStateException if resolution has completed
-   */
-  public void load(Identifier key, CompoundNBT tag) {
-    load(key, tag.getList("values", ListNBT.EMPTY));
   }
 
   /**
@@ -116,7 +103,7 @@ public final class TagManager<T extends RegistryEntry<?>> {
   }
 
   /**
-   * Defines a tag whose members carry values from the document's {@code mappings} object.
+   * Defines a tag whose members carry values from the root object.
    * Each {@code #} reference assigns its own value to every member of the referenced tag.
    * Referenced groups override direct assignments, and later groups win on overlap.
    * Values are converted during loading, so members of a group share the converted value.
@@ -135,7 +122,7 @@ public final class TagManager<T extends RegistryEntry<?>> {
     var direct = new LinkedHashMap<Identifier, V>();
     var refs = new LinkedHashMap<Identifier, V>();
     var keys = new ListNBT();
-    for (var entry : tag.getCompound("mappings", CompoundNBT.EMPTY)) {
+    for (var entry : tag) {
       Object raw = entry.getValue().asObject();
       if (raw == null) {
         continue;
