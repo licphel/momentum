@@ -25,6 +25,7 @@
 package io.viki.momentum.codec.nbt;
 
 import io.viki.momentum.codec.Codec;
+import io.viki.momentum.codec.DataResult;
 import io.viki.momentum.codec.nbt.primitives.*;
 import io.viki.momentum.codec.streaming.BinaryBuffer;
 import org.jspecify.annotations.Nullable;
@@ -76,11 +77,9 @@ public final class CompoundNBT implements NBT, Iterable<Map.Entry<String, NBT>> 
     }
 
     @Override
-    public CompoundNBT deserialize(NBT nbt) {
-      if (nbt instanceof CompoundNBT compound) {
-        return compound;
-      }
-      throw new IllegalArgumentException("Expected an object, got " + nbt.dataType());
+    public DataResult<CompoundNBT> deserialize(NBT nbt) {
+      return nbt instanceof CompoundNBT value ? DataResult.success(value)
+          : DataResult.failure("Expected CompoundNBT, got " + nbt.dataType());
     }
 
     @Override
@@ -95,18 +94,25 @@ public final class CompoundNBT implements NBT, Iterable<Map.Entry<String, NBT>> 
     }
 
     @Override
-    public CompoundNBT deserialize(BinaryBuffer buffer) {
-      CompoundNBT compound = new CompoundNBT();
-      while (true) {
-        DataType tagClass = DataType.fromID(buffer.read());
-        if (tagClass == DataType.END) {
-          break;
+    public DataResult<CompoundNBT> deserialize(BinaryBuffer buffer) {
+      try {
+        CompoundNBT compound = new CompoundNBT();
+        while (true) {
+          DataType tagClass = DataType.fromID(buffer.read());
+          if (tagClass == DataType.END) {
+            break;
+          }
+          String key = buffer.readUTF8();
+          DataResult<? extends NBT> entry = tagClass.codec().deserialize(buffer);
+          if (entry.error() != null) {
+            return new DataResult<>(null, entry.prefix(key + ": ").error());
+          }
+          compound.directPut(key, Objects.requireNonNull(entry.value()));
         }
-        String key = buffer.readUTF8();
-        NBT value = tagClass.codec().deserialize(buffer);
-        compound.directPut(key, value);
+        return DataResult.success(compound);
+      } catch (RuntimeException error) {
+        return DataResult.failure(error.toString());
       }
-      return compound;
     }
   };
 

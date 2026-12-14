@@ -25,6 +25,7 @@
 package io.viki.momentum.codec.nbt.primitives;
 
 import io.viki.momentum.codec.Codec;
+import io.viki.momentum.codec.DataResult;
 import io.viki.momentum.codec.nbt.*;
 import io.viki.momentum.codec.streaming.BinaryBuffer;
 
@@ -40,8 +41,9 @@ public final class FloatNBT implements NumericNBT {
     }
 
     @Override
-    public FloatNBT deserialize(NBT nbt) {
-      return (FloatNBT) nbt;
+    public DataResult<FloatNBT> deserialize(NBT nbt) {
+      return nbt instanceof FloatNBT value ? DataResult.success(value)
+          : DataResult.failure("Expected FloatNBT, got " + nbt.dataType());
     }
 
     @Override
@@ -50,8 +52,8 @@ public final class FloatNBT implements NumericNBT {
     }
 
     @Override
-    public FloatNBT deserialize(BinaryBuffer buffer) {
-      return new FloatNBT(buffer.readFloat());
+    public DataResult<FloatNBT> deserialize(BinaryBuffer buffer) {
+      return DataResult.attempt(() -> new FloatNBT(buffer.readFloat()));
     }
   };
 

@@ -35,95 +35,92 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
- * Codec for a single value type, handling both binary streaming and NBT.
+ * Converts values to NBT and decodes NBT into {@link DataResult} instances.
+ * Any NBT type can serve as the root. The default JSON and binary methods use the
+ * same NBT mapping. Binary decoding can advance the buffer even on failure.
+ * Discard a failed frame before retrying.
  *
- * <p>Implementations define only the NBT mapping — {@link #serialize} and
- * {@link #deserialize} — and the NBT root may be any {@link NBT} value. Binary
- * streaming is derived from that mapping automatically: {@link #serialize}
- * writes the value's NBT tree through the tag binary format, and
- * {@link #deserialize} reads a tree back and converts it. One codec therefore
- * serves both formats, and the same object instance can be encoded to a byte
- * stream or a tag tree without any format-specific code in the object itself.
+ * <p>Diagnostics may accompany a partial value. Use {@link DataResult#orThrow()} when
+ * only complete results are acceptable. Encoding errors propagate to the caller.
  *
- * <p>Codecs are decoupled from the objects they describe: they can be stored,
- * reused and composed independently of the value type. Instances must be
- * stateless and thread-safe.
+ * <p>Implementations must be stateless and thread-safe. Supplied functions must
+ * support concurrent calls when a codec is shared.
  *
  * @param <A> the value type
  */
 public interface Codec<A> {
   /** Codec for string values. */
-  Codec<String> STRING = of(StringNBT::new, tag -> {
+  Codec<String> STRING = ofResult(StringNBT::new, tag -> {
     if (tag instanceof StringNBT value) {
-      return value.get();
+      return DataResult.success(value.get());
     }
-    throw new IllegalArgumentException("Expected a string, got " + tag.dataType());
+    return DataResult.failure("Expected a string, got " + tag.dataType());
   });
   /** Codec for integer values. */
-  Codec<Integer> INT = of(IntNBT::new, tag -> {
+  Codec<Integer> INT = ofResult(IntNBT::new, tag -> {
     if (tag instanceof NumericNBT value) {
-      return value.asInt();
+      return DataResult.success(value.asInt());
     }
-    throw new IllegalArgumentException("Expected a number, got " + tag.dataType());
+    return DataResult.failure("Expected a number, got " + tag.dataType());
   });
   /** Codec for byte values. */
-  Codec<Byte> BYTE = of(ByteNBT::new, tag -> {
+  Codec<Byte> BYTE = ofResult(ByteNBT::new, tag -> {
     if (tag instanceof NumericNBT value) {
-      return value.asByte();
+      return DataResult.success(value.asByte());
     }
-    throw new IllegalArgumentException("Expected a number, got " + tag.dataType());
+    return DataResult.failure("Expected a number, got " + tag.dataType());
   });
   /** Codec for short values. */
-  Codec<Short> SHORT = of(ShortNBT::new, tag -> {
+  Codec<Short> SHORT = ofResult(ShortNBT::new, tag -> {
     if (tag instanceof NumericNBT value) {
-      return value.asShort();
+      return DataResult.success(value.asShort());
     }
-    throw new IllegalArgumentException("Expected a number, got " + tag.dataType());
+    return DataResult.failure("Expected a number, got " + tag.dataType());
   });
   /** Codec for long values. */
-  Codec<Long> LONG = of(LongNBT::new, tag -> {
+  Codec<Long> LONG = ofResult(LongNBT::new, tag -> {
     if (tag instanceof NumericNBT value) {
-      return value.asLong();
+      return DataResult.success(value.asLong());
     }
-    throw new IllegalArgumentException("Expected a number, got " + tag.dataType());
+    return DataResult.failure("Expected a number, got " + tag.dataType());
   });
   /** Codec for float values. */
-  Codec<Float> FLOAT = of(FloatNBT::new, tag -> {
+  Codec<Float> FLOAT = ofResult(FloatNBT::new, tag -> {
     if (tag instanceof NumericNBT value) {
-      return value.asFloat();
+      return DataResult.success(value.asFloat());
     }
-    throw new IllegalArgumentException("Expected a number, got " + tag.dataType());
+    return DataResult.failure("Expected a number, got " + tag.dataType());
   });
   /** Codec for double values. */
-  Codec<Double> DOUBLE = of(DoubleNBT::new, tag -> {
+  Codec<Double> DOUBLE = ofResult(DoubleNBT::new, tag -> {
     if (tag instanceof NumericNBT value) {
-      return value.asDouble();
+      return DataResult.success(value.asDouble());
     }
-    throw new IllegalArgumentException("Expected a number, got " + tag.dataType());
+    return DataResult.failure("Expected a number, got " + tag.dataType());
   });
   /** Codec for boolean values. */
-  Codec<Boolean> BOOLEAN = of(BooleanNBT::new, tag -> {
+  Codec<Boolean> BOOLEAN = ofResult(BooleanNBT::new, tag -> {
     if (tag instanceof BooleanNBT value) {
-      return value.get();
+      return DataResult.success(value.get());
     }
-    throw new IllegalArgumentException("Expected a boolean, got " + tag.dataType());
+    return DataResult.failure("Expected a boolean, got " + tag.dataType());
   });
   /** Codec for identifiers represented by their string form. */
   Codec<Identifier> IDENTIFIER = STRING.xmap(Identifier::of, Identifier::toString);
   /** Codec for finite double values and string representations of positive or negative infinity. */
   Codec<Double> EXTENDED_DOUBLE = ifElse(value -> Double.isInfinite(value), tag -> tag instanceof StringNBT,
-      STRING.xmap(text -> switch (text.toLowerCase(Locale.ROOT)) {
-        case "inf", "+inf" -> Double.POSITIVE_INFINITY;
-        case "-inf", "ninf" -> Double.NEGATIVE_INFINITY;
-        default -> throw new IllegalArgumentException("Expected inf/+inf/-inf, got " + text);
+      STRING.flatXmap(text -> switch (text.toLowerCase(Locale.ROOT)) {
+        case "inf", "+inf" -> DataResult.success(Double.POSITIVE_INFINITY);
+        case "-inf", "ninf" -> DataResult.success(Double.NEGATIVE_INFINITY);
+        default -> DataResult.failure("Expected inf/+inf/-inf, got " + text);
       }, value -> value > 0 ? "+inf" : "-inf"), DOUBLE);
   /** Codec for integer values and string representations of the minimum and maximum bounds. */
   Codec<Integer> INT_BOUND = ifElse(value -> value == Integer.MIN_VALUE || value == Integer.MAX_VALUE,
       tag -> tag instanceof StringNBT,
-      STRING.xmap(text -> switch (text.toLowerCase(Locale.ROOT)) {
-        case "inf", "+inf" -> Integer.MAX_VALUE;
-        case "-inf", "ninf" -> Integer.MIN_VALUE;
-        default -> throw new IllegalArgumentException("Expected an integer bound, got " + text);
+      STRING.flatXmap(text -> switch (text.toLowerCase(Locale.ROOT)) {
+        case "inf", "+inf" -> DataResult.success(Integer.MAX_VALUE);
+        case "-inf", "ninf" -> DataResult.success(Integer.MIN_VALUE);
+        default -> DataResult.failure("Expected an integer bound, got " + text);
       }, value -> value == Integer.MIN_VALUE ? "-inf" : "+inf"), INT);
 
   /**
@@ -220,7 +217,7 @@ public interface Codec<A> {
    * Starts an immutable schema for mutable objects. The factory must return a fresh instance for each decode.
    *
    * @param factory creates the object populated during decoding
-   * @param <A> the object type
+   * @param <A>     the object type
    * @return an empty object schema
    */
   static <A> ObjectCodec<A> object(Supplier<A> factory) {
@@ -242,15 +239,15 @@ public interface Codec<A> {
    * by decoding.
    *
    * @param valueCondition selects the encoding branch from a value
-   * @param dataCondition selects the decoding branch from an NBT value
-   * @param whenTrue the branch used when its corresponding condition is true
-   * @param whenFalse the branch used when its corresponding condition is false
-   * @param <A> the value type
+   * @param dataCondition  selects the decoding branch from an NBT value
+   * @param whenTrue       the branch used when its corresponding condition is true
+   * @param whenFalse      the branch used when its corresponding condition is false
+   * @param <A>            the value type
    * @return a codec that delegates to the selected branch
    */
   static <A> Codec<A> ifElse(Predicate<A> valueCondition, Predicate<NBT> dataCondition,
                              Codec<A> whenTrue, Codec<A> whenFalse) {
-    return of(value -> (valueCondition.test(value) ? whenTrue : whenFalse).serialize(value),
+    return ofResult(value -> (valueCondition.test(value) ? whenTrue : whenFalse).serialize(value),
         tag -> (dataCondition.test(tag) ? whenTrue : whenFalse).deserialize(tag));
   }
 
@@ -258,11 +255,11 @@ public interface Codec<A> {
    * Defers codec lookup until conversion, allowing recursive schemas without initialization cycles.
    *
    * @param supplier provides the codec used for each conversion
-   * @param <A> the value type
+   * @param <A>      the value type
    * @return a codec that delegates conversions to the supplied codec
    */
   static <A> Codec<A> lazy(Supplier<? extends Codec<A>> supplier) {
-    return of(value -> supplier.get().serialize(value), tag -> supplier.get().deserialize(tag));
+    return ofResult(value -> supplier.get().serialize(value), tag -> supplier.get().deserialize(tag));
   }
 
   /**
@@ -270,30 +267,32 @@ public interface Codec<A> {
    * The names must be nonblank and unique. No Java constant names are inferred.
    *
    * @param type the enum class
-   * @param key enum value -> name mapper
-   * @param <E> concrete enum type
-   * @return a codec that handles enums
+   * @param key  supplies the external name for each constant
+   * @param <E>  concrete enum type
+   * @return a codec that matches the supplied names exactly
+   * @throws IllegalArgumentException if a name is blank or shared by multiple constants
    */
   static <E extends Enum<E>> NamedEnumCodec<E> enumOf(Class<E> type, Function<E, String> key) {
     return new NamedEnumCodec<>(type, key);
   }
 
   /**
-   * Dispatches an object schema by a discriminator field. Subtype codecs must encode objects;
-   * the discriminator is owned by this codec and must not be a subtype schema field.
+   * Dispatches an object schema by a discriminator field. The selected subtype receives
+   * the entire compound during decoding. Encoding with the returned codec throws
+   * {@link IllegalArgumentException} if a subtype produces a non-compound root or
+   * defines the reserved discriminator field.
    *
-   * @param field the literal discriminator field name
+   * @param field    the literal discriminator field name
    * @param keyCodec encodes and decodes discriminator values
-   * @param keyOf obtains the discriminator value for an object
+   * @param keyOf    obtains the discriminator value for an object
    * @param variants selects the subtype codec for a discriminator value
-   * @param <A> the common value type
-   * @param <K> the discriminator type
+   * @param <A>      the common value type
+   * @param <K>      the discriminator type
    * @return a codec that reads and writes the discriminator with the selected subtype
-   * @throws IllegalArgumentException when a variant does not encode a compound or conflicts with the discriminator
    */
   static <A, K> Codec<A> dispatch(String field, Codec<K> keyCodec, Function<A, K> keyOf,
                                   Function<K, ? extends Codec<? extends A>> variants) {
-    return object(value -> {
+    return objectResult(value -> {
       K key = keyOf.apply(value);
       NBT encoded = encodeVariant(variants.apply(key), value);
       if (!(encoded instanceof CompoundNBT object)) {
@@ -305,9 +304,18 @@ public interface Codec<A> {
       }
       keyCodec.writeField(result, field, key);
       return result;
-    }, data -> variants.apply(keyCodec.readField(data, field)).deserialize(data));
+    }, data -> keyCodec.readField(data, field).flatMap(key -> variants.apply(key).deserialize(data)));
   }
 
+  /**
+   * Encodes a value with the subtype codec selected by its discriminator.
+   * The caller must pair the value with a codec for its actual subtype.
+   *
+   * @param <A> the common value type
+   * @param codec the selected subtype codec
+   * @param value the matching subtype instance
+   * @return the encoded subtype before insertion of the discriminator
+   */
   @SuppressWarnings("unchecked")
   private static <A> NBT encodeVariant(Codec<? extends A> codec, A value) {
     // The discriminator's keyOf/variants pair owns the association between subtype and codec.
@@ -319,16 +327,25 @@ public interface Codec<A> {
    *
    * @param encoder converts a value to a compound tag
    * @param decoder converts a compound tag to a value
-   * @param <A> the value type
+   * @param <A>     the value type
    * @return a codec with the supplied object mappings
    */
   static <A> Codec<A> object(Function<A, CompoundNBT> encoder, Function<CompoundNBT, A> decoder) {
-    return of(encoder::apply, tag -> {
-      if (!(tag instanceof CompoundNBT object)) {
-        throw new IllegalArgumentException("Expected an object, got " + tag.dataType());
-      }
-      return decoder.apply(object);
-    });
+    return objectResult(encoder, data -> DataResult.attempt(() -> decoder.apply(data)));
+  }
+
+  /**
+   * Creates a codec whose decoder accepts only compound roots. Other roots produce a failure
+   * without invoking the decoder. Partial values and diagnostics from the decoder are retained.
+   *
+   * @param <A> the value type
+   * @param encoder converts a value to a compound tag
+   * @param decoder decodes a compound into a complete, partial, or failed result
+   * @return a compound codec with the supplied mappings
+   */
+  static <A> Codec<A> objectResult(Function<A, CompoundNBT> encoder, Function<CompoundNBT, DataResult<A>> decoder) {
+    return ofResult(encoder::apply, tag -> tag instanceof CompoundNBT object
+        ? decoder.apply(object) : DataResult.failure("Expected an object, got " + tag.dataType()));
   }
 
   /**
@@ -340,6 +357,20 @@ public interface Codec<A> {
    * @return the codec
    */
   static <A> Codec<A> of(Function<A, NBT> encoder, Function<NBT, A> decoder) {
+    return ofResult(encoder, data -> DataResult.attempt(() -> decoder.apply(data)));
+  }
+
+  /**
+   * Creates a codec that preserves partial values and diagnostics supplied by the decoder.
+   * Runtime exceptions from the decoder become failures without a value. Exceptions from
+   * the encoder propagate to the caller.
+   *
+   * @param <A> the value type
+   * @param encoder converts a value to an NBT tree
+   * @param decoder interprets an NBT tree and reports any diagnostics
+   * @return a codec using the supplied conversions
+   */
+  static <A> Codec<A> ofResult(Function<A, NBT> encoder, Function<NBT, DataResult<A>> decoder) {
     return new Codec<>() {
       @Override
       public NBT serialize(A value) {
@@ -347,22 +378,27 @@ public interface Codec<A> {
       }
 
       @Override
-      public A deserialize(NBT nbt) {
-        return decoder.apply(nbt);
+      public DataResult<A> deserialize(NBT nbt) {
+        try {
+          return decoder.apply(nbt);
+        } catch (RuntimeException error) {
+          return DataResult.failure(error.toString());
+        }
       }
     };
   }
 
   /**
    * Creates a codec for a list of values, backed by a {@link ListNBT} root.
-   * The returned codec throws {@link IllegalArgumentException} when decoding a non-list root or invalid element.
+   * Diagnostics identify the original indices. Complete and partial elements retain
+   * their relative order. Elements without a value are omitted from the result.
    *
    * @param element the element codec
    * @param <A>     the element type
    * @return a codec that converts lists using {@code element} for each item
    */
   static <A> Codec<List<A>> listOf(Codec<A> element) {
-    return Codec.of(
+    return Codec.ofResult(
         values -> {
           ListNBT list = new ListNBT();
           int index = 0;
@@ -378,18 +414,20 @@ public interface Codec<A> {
         },
         nbt -> {
           if (!(nbt instanceof ListNBT list)) {
-            throw new IllegalArgumentException("Expected ListNBT but got " + nbt.dataType());
+            return DataResult.failure("Expected list, got " + nbt.dataType());
           }
           List<A> result = new ArrayList<>(list.size());
-          for (int index = 0; index < list.size(); index++) {
-            try {
-              NBT value = Objects.requireNonNull(list.get(index));
-              result.add(element.deserialize(value));
-            } catch (IllegalArgumentException exception) {
-              throw new IllegalArgumentException("Element [" + index + "]: " + exception.getMessage(), exception);
+          var errors = new ArrayList<String>();
+          for (int i = 0; i < list.size(); i++) {
+            var item = element.deserialize(Objects.<NBT>requireNonNull(list.get(i)));
+            if (item.error() != null) {
+              for (String reason : item.error()) errors.add("[" + i + "]: " + reason);
+            }
+            if (item.value() != null) {
+              result.add(item.value());
             }
           }
-          return result;
+          return new DataResult<>(result, errors);
         });
   }
 
@@ -399,17 +437,17 @@ public interface Codec<A> {
    * @return a codec that maps empty optionals to NBT null and back
    */
   default Codec<Optional<A>> optional() {
-    return of(value -> value.map(this::serialize).orElse(NullNBT.INSTANCE),
-        tag -> tag instanceof NullNBT ? Optional.empty() : Optional.of(deserialize(tag)));
+    return ofResult(value -> value.map(this::serialize).orElse(NullNBT.INSTANCE),
+        tag -> tag instanceof NullNBT ? DataResult.success(Optional.empty()) : deserialize(tag).map(Optional::of));
   }
 
   /**
-   * Checks a domain constraint in both directions.
+   * Checks a domain constraint in both directions. A rejected value produces a diagnostic
+   * during decoding and an {@link IllegalArgumentException} during encoding.
    *
    * @param condition accepts values that satisfy the constraint
-   * @param message explains why a value is rejected
+   * @param message   explains why a value is rejected
    * @return a codec that validates values both before encoding and after decoding
-   * @throws IllegalArgumentException when the condition rejects a value during conversion
    */
   default Codec<A> validate(Predicate<? super A> condition, String message) {
     Function<A, A> checked = value -> {
@@ -418,13 +456,14 @@ public interface Codec<A> {
       }
       return value;
     };
-    return xmap(checked, checked);
+    return flatXmap(value -> condition.test(value) ? DataResult.success(value) : DataResult.failure(message), checked);
   }
 
   /**
-   * Supplies a fixed recovery value when decoding fails. Unlike optional fields, this also handles malformed data.
+   * Replaces any decode result carrying diagnostics with a successful fallback.
+   * This discards both the diagnostics and any partial value. Encoding is unchanged.
    *
-   * @param fallback the value returned after an {@link IllegalArgumentException} during decoding
+   * @param fallback the value returned on decoding failure
    * @return a codec that uses the fallback for invalid input
    */
   default Codec<A> orElse(A fallback) {
@@ -432,37 +471,42 @@ public interface Codec<A> {
   }
 
   /**
-   * Creates a fallback when decoding fails; encoding still uses the original schema.
+   * Requests a fallback for each decode result carrying diagnostics. A successful fallback
+   * replaces both the diagnostics and any partial value. Encoding is unchanged.
    *
-   * @param fallback supplies a value after an {@link IllegalArgumentException} during decoding
+   * @param fallback supplies a value on decoding failure
    * @return a codec that uses a supplied fallback for invalid input
    */
   default Codec<A> orElseGet(Supplier<? extends A> fallback) {
-    return of(this::serialize, tag -> {
-      try {
-        return deserialize(tag);
-      } catch (IllegalArgumentException exception) {
-        return fallback.get();
-      }
+    return ofResult(this::serialize, tag -> {
+      var result = deserialize(tag);
+      return result.error() == null ? result : DataResult.success(fallback.get());
     });
   }
 
   /**
    * Encodes a string-keyed object map. Keys are literal names, never compound paths.
+   * Decoding retains complete and partial values, omits entries without values,
+   * and reports diagnostics with their field names.
    *
    * @return a codec for maps whose values use this codec
    */
   default Codec<Map<String, A>> mapOf() {
-    return object(values -> {
+    return objectResult(values -> {
       CompoundNBT data = new CompoundNBT();
       values.forEach((key, value) -> writeField(data, key, value));
       return data;
     }, data -> {
       Map<String, A> result = new LinkedHashMap<>();
+      var errors = new ArrayList<String>();
       for (String key : data.keySet()) {
-        result.put(key, readField(data, key));
+        var item = readField(data, key);
+        if (item.error() != null) errors.addAll(item.error());
+        if (item.value() != null) {
+          result.put(key, item.value());
+        }
       }
-      return result;
+      return new DataResult<>(result, errors);
     });
   }
 
@@ -470,42 +514,37 @@ public interface Codec<A> {
    * Reads a required field. Field names are literal, including names starting with {@code '$'}.
    *
    * @param object the compound value containing the field
-   * @param name the literal field name
-   * @return the decoded field value
-   * @throws IllegalArgumentException if the field is missing or cannot be decoded
+   * @param name   the literal field name
+   * @return the field result with contextual diagnostics, or a failure if the field is absent
    */
-  default A readField(CompoundNBT object, String name) {
+  default DataResult<A> readField(CompoundNBT object, String name) {
     NBT value = object.directGet(name);
     if (value == null) {
-      throw new IllegalArgumentException("Missing field '" + name + "'");
+      return DataResult.failure("Missing field '" + name + "'");
     }
-    try {
-      return deserialize(value);
-    } catch (IllegalArgumentException exception) {
-      throw new IllegalArgumentException("Field '" + name + "': " + exception.getMessage(), exception);
-    }
+    var result = deserialize(value);
+    return result.error() == null ? result : result.prefix("Field '" + name + "': ");
   }
 
   /**
    * Reads a field with a fallback used only when the field is absent.
    * Explicit null and invalid values are decoded normally.
    *
-   * @param object the compound value containing the field
-   * @param name the literal field name
+   * @param object   the compound value containing the field
+   * @param name     the literal field name
    * @param fallback the value returned when the field is absent
-   * @return the decoded field value or {@code fallback}
-   * @throws IllegalArgumentException if a present field cannot be decoded
+   * @return the field result, or a successful result containing {@code fallback} if absent
    */
-  default A readField(CompoundNBT object, String name, A fallback) {
-    return object.directGet(name) != null ? readField(object, name) : fallback;
+  default DataResult<A> readField(CompoundNBT object, String name, A fallback) {
+    return object.directGet(name) != null ? readField(object, name) : DataResult.success(fallback);
   }
 
   /**
    * Encodes a value into a compound field using its literal name.
    *
    * @param object the compound value to update
-   * @param name the literal field name
-   * @param value the value to encode
+   * @param name   the literal field name
+   * @param value  the value to encode
    * @throws IllegalArgumentException if the value cannot be encoded
    */
   default void writeField(CompoundNBT object, String name, A value) {
@@ -528,7 +567,7 @@ public interface Codec<A> {
   /**
    * Encodes a value as JSON. Any NBT root is supported; registry names in this format are persistent identifiers.
    *
-   * @param value the value to encode
+   * @param value  the value to encode
    * @param pretty whether to include formatting whitespace
    * @return the JSON representation
    */
@@ -537,14 +576,13 @@ public interface Codec<A> {
   }
 
   /**
-   * Decodes a value from JSON.
+   * Decodes one JSON value. A syntax error produces a failure without a value.
    *
    * @param json the JSON text to decode
-   * @return the decoded value
-   * @throws IllegalArgumentException if the JSON or its decoded value is invalid
+   * @return the decoding result with any parsing or conversion diagnostics
    */
-  default A fromJson(String json) {
-    return deserialize(JsonUtil.parseValue(json));
+  default DataResult<A> fromJson(String json) {
+    return DataResult.attempt(() -> JsonUtil.parseValue(json)).flatMap(this::deserialize);
   }
 
   /**
@@ -559,10 +597,9 @@ public interface Codec<A> {
    * Converts an NBT tree back to a value.
    *
    * @param nbt the NBT tree to decode
-   * @return the decoded value
-   * @throws IllegalArgumentException if the tree does not match the expected shape
+   * @return a complete value or a failure that may include a partial value
    */
-  A deserialize(NBT nbt);
+  DataResult<A> deserialize(NBT nbt);
 
   /**
    * Writes the value to a binary stream, using the NBT binary format.
@@ -577,20 +614,23 @@ public interface Codec<A> {
   }
 
   /**
-   * Reads a value from a binary stream, using the NBT binary format.
+   * Reads one binary NBT value. Failure does not restore the buffer position.
    *
    * @param buffer the source buffer
-   * @return the decoded value
+   * @return the decoding result with any stream or conversion diagnostics
    */
-  default A deserialize(BinaryBuffer buffer) {
-    return deserialize(buffer.readNBT(DataType.fromID(buffer.read())));
+  default DataResult<A> deserialize(BinaryBuffer buffer) {
+    return DataResult.attempt(() -> DataType.fromID(buffer.read()))
+        .flatMap(type -> type.codec().deserialize(buffer))
+        .flatMap(this::deserialize);
   }
 
   /**
    * Maps this codec to a different value type through a bidirectional conversion.
    *
    * <p>Encoding converts the target value back through {@code from} before
-   * {@link #serialize}, and decoding applies {@code to} after {@link #deserialize}.
+   * {@link #serialize}, and decoding applies {@code to} to complete and partial values
+   * according to {@link DataResult#map(Function)}.
    * This is useful for wrapping raw types (UUIDs, instants) on top of an
    * existing codec.
    *
@@ -600,6 +640,20 @@ public interface Codec<A> {
    * @return the mapped codec
    */
   default <B> Codec<B> xmap(Function<? super A, ? extends B> to, Function<? super B, ? extends A> from) {
-    return Codec.of(value -> serialize(from.apply(value)), nbt -> to.apply(deserialize(nbt)));
+    return ofResult(value -> serialize(from.apply(value)), nbt -> deserialize(nbt).map(to));
+  }
+
+  /**
+   * Adds a decoding step that can report diagnostics or produce a partial value.
+   * The conversion follows {@link DataResult#flatMap(Function)} and retains earlier diagnostics.
+   * Encoding applies the reverse conversion before using this codec.
+   *
+   * @param <B> the target value type
+   * @param to converts an available value to a result of the target type
+   * @param from converts a target value back to the original type
+   * @return a codec that combines diagnostics from both decoding steps
+   */
+  default <B> Codec<B> flatXmap(Function<? super A, DataResult<B>> to, Function<? super B, ? extends A> from) {
+    return ofResult(value -> serialize(from.apply(value)), nbt -> deserialize(nbt).flatMap(to));
   }
 }

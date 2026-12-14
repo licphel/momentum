@@ -167,10 +167,10 @@ final class HeapBinaryBuffer extends BinaryBuffer {
     short v;
     if (bigEndian) {
       v = (short) ((data[ri] << 8)
-                   | (data[ri + 1] & 0xFF));
+          | (data[ri + 1] & 0xFF));
     } else {
       v = (short) ((data[ri] & 0xFF)
-                   | (data[ri + 1] << 8));
+          | (data[ri + 1] << 8));
     }
     readerIndex = ri + 2;
     return v;

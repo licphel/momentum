@@ -25,6 +25,7 @@
 package io.viki.momentum.codec.nbt.primitives;
 
 import io.viki.momentum.codec.Codec;
+import io.viki.momentum.codec.DataResult;
 import io.viki.momentum.codec.nbt.CompoundNBT;
 import io.viki.momentum.codec.nbt.DataType;
 import io.viki.momentum.codec.nbt.ListNBT;
@@ -43,8 +44,9 @@ public final class BooleanNBT implements NBT {
     }
 
     @Override
-    public BooleanNBT deserialize(NBT nbt) {
-      return (BooleanNBT) nbt;
+    public DataResult<BooleanNBT> deserialize(NBT nbt) {
+      return nbt instanceof BooleanNBT value ? DataResult.success(value)
+          : DataResult.failure("Expected BooleanNBT, got " + nbt.dataType());
     }
 
     @Override
@@ -53,8 +55,8 @@ public final class BooleanNBT implements NBT {
     }
 
     @Override
-    public BooleanNBT deserialize(BinaryBuffer buffer) {
-      return new BooleanNBT(buffer.read() != 0);
+    public DataResult<BooleanNBT> deserialize(BinaryBuffer buffer) {
+      return DataResult.attempt(() -> new BooleanNBT(buffer.read() != 0));
     }
   };
 

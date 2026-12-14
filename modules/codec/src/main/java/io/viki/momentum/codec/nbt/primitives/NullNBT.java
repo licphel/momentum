@@ -25,6 +25,7 @@
 package io.viki.momentum.codec.nbt.primitives;
 
 import io.viki.momentum.codec.Codec;
+import io.viki.momentum.codec.DataResult;
 import io.viki.momentum.codec.nbt.DataType;
 import io.viki.momentum.codec.nbt.NBT;
 import io.viki.momentum.codec.streaming.BinaryBuffer;
@@ -42,8 +43,9 @@ public final class NullNBT implements NBT {
     }
 
     @Override
-    public NullNBT deserialize(NBT nbt) {
-      return (NullNBT) nbt;
+    public DataResult<NullNBT> deserialize(NBT nbt) {
+      return nbt instanceof NullNBT value ? DataResult.success(value)
+          : DataResult.failure("Expected NullNBT, got " + nbt.dataType());
     }
 
     @Override
@@ -51,8 +53,8 @@ public final class NullNBT implements NBT {
     }
 
     @Override
-    public NullNBT deserialize(BinaryBuffer buffer) {
-      return INSTANCE;
+    public DataResult<NullNBT> deserialize(BinaryBuffer buffer) {
+      return DataResult.attempt(() -> INSTANCE);
     }
   };
 

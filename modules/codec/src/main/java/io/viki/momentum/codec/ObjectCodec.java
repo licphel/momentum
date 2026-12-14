@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -29,70 +30,78 @@ public final class ObjectCodec<T> implements Codec<T> {
     this.fields = List.copyOf(fields);
   }
 
+  private static <T, V> DataResult<T> apply(T object, BiConsumer<T, V> setter, DataResult<V> field) {
+    return field.map(value -> {
+      setter.accept(object, value);
+      return object;
+    });
+  }
+
   /**
    * Adds a required field to this schema.
    *
-   * @param name the literal compound-field name
-   * @param codec converts the field value
+   * @param name   the literal compound-field name
+   * @param codec  converts the field value
    * @param getter obtains the field value during encoding
    * @param setter applies the decoded field value to the new object
-   * @param <V> the field value type
+   * @param <V>    the field value type
    * @return a schema containing the added field
    * @throws IllegalArgumentException if the schema already declares {@code name}
    */
   public <V> ObjectCodec<T> field(String name, Codec<V> codec, Function<T, V> getter,
                                   BiConsumer<T, V> setter) {
-    return append(new Binding<>(name, (object, data) -> setter.accept(object, codec.readField(data, name)),
+    return append(new Binding<>(name, (object, data) -> apply(object, setter, codec.readField(data, name)),
         (object, data) -> codec.writeField(data, name, getter.apply(object))));
   }
 
   /**
    * Adds a field that retains the factory-provided value when absent and decodes any present value normally.
    *
-   * @param name the literal compound-field name
-   * @param codec converts the field value
+   * @param name   the literal compound-field name
+   * @param codec  converts the field value
    * @param getter obtains the field value during encoding
    * @param setter applies a decoded field value to the new object
-   * @param <V> the field value type
+   * @param <V>    the field value type
    * @return a schema containing the optional field
    * @throws IllegalArgumentException if the schema already declares {@code name}
    */
   public <V> ObjectCodec<T> optionalField(String name, Codec<V> codec, Function<T, V> getter,
                                           BiConsumer<T, V> setter) {
     return append(new Binding<>(name, (object, data) -> {
-      if (data.directGet(name) != null) {
-        setter.accept(object, codec.readField(data, name));
+      if (data.directGet(name) == null) {
+        return DataResult.success(object);
       }
+      return apply(object, setter, codec.readField(data, name));
     }, (object, data) -> codec.writeField(data, name, getter.apply(object))));
   }
 
   /**
    * Adds a field that uses a fallback only when the field is absent.
    *
-   * @param name the literal compound-field name
-   * @param codec converts the field value
-   * @param getter obtains the field value during encoding
-   * @param setter applies the decoded or fallback value to the new object
+   * @param name     the literal compound-field name
+   * @param codec    converts the field value
+   * @param getter   obtains the field value during encoding
+   * @param setter   applies the decoded or fallback value to the new object
    * @param fallback the value used when the field is missing
-   * @param <V> the field value type
+   * @param <V>      the field value type
    * @return a schema containing the optional field
    * @throws IllegalArgumentException if the schema already declares {@code name}
    */
   public <V> ObjectCodec<T> optionalField(String name, Codec<V> codec, Function<T, V> getter,
                                           BiConsumer<T, V> setter, V fallback) {
     return append(new Binding<>(name,
-        (object, data) -> setter.accept(object, codec.readField(data, name, fallback)),
+        (object, data) -> apply(object, setter, codec.readField(data, name, fallback)),
         (object, data) -> codec.writeField(data, name, getter.apply(object))));
   }
 
   /**
    * Adds an optional field, omitting empty values on write and accepting missing or explicit-null values on read.
    *
-   * @param name the literal compound-field name
-   * @param codec converts the contained value
+   * @param name   the literal compound-field name
+   * @param codec  converts the contained value
    * @param getter obtains the optional field during encoding
    * @param setter applies the decoded optional value to the new object
-   * @param <V> the contained value type
+   * @param <V>    the contained value type
    * @return a schema containing the optional field
    * @throws IllegalArgumentException if the schema already declares {@code name}
    */
@@ -100,7 +109,7 @@ public final class ObjectCodec<T> implements Codec<T> {
                                      BiConsumer<T, Optional<V>> setter) {
     Codec<Optional<V>> optional = codec.optional();
     return append(new Binding<>(name,
-        (object, data) -> setter.accept(object, optional.readField(data, name, Optional.empty())),
+        (object, data) -> apply(object, setter, optional.readField(data, name, Optional.empty())),
         (object, data) -> getter.apply(object).ifPresent(value -> codec.writeField(data, name, value))));
   }
 
@@ -108,7 +117,7 @@ public final class ObjectCodec<T> implements Codec<T> {
    * Creates a subtype schema that inherits these fields and uses its own factory.
    *
    * @param factory creates a fresh subtype instance for decoding
-   * @param <S> the subtype
+   * @param <S>     the subtype
    * @return an independent schema for {@code S} containing the inherited fields
    */
   public <S extends T> ObjectCodec<S> extend(Supplier<S> factory) {
@@ -136,16 +145,20 @@ public final class ObjectCodec<T> implements Codec<T> {
    *
    * @param tag the compound tag to decode
    * @return the newly created and populated object
-   * @throws IllegalArgumentException if {@code tag} is not a compound
    */
   @Override
-  public T deserialize(NBT tag) {
-    CompoundNBT data = CompoundNBT.CODEC.deserialize(tag);
-    T value = factory.get();
-    for (Binding<? super T> field : fields) {
-      field.decode.accept(value, data);
+  public DataResult<T> deserialize(NBT tag) {
+    if (!(tag instanceof CompoundNBT data)) {
+      return DataResult.failure("Expected an object, got " + tag.dataType());
     }
-    return value;
+    return DataResult.attempt(factory).flatMap(value -> {
+      var errors = new ArrayList<String>();
+      for (Binding<? super T> field : fields) {
+        var decoded = field.decode.apply(value, data);
+        if (decoded.error() != null) errors.addAll(decoded.error());
+      }
+      return new DataResult<>(value, errors);
+    });
   }
 
   private ObjectCodec<T> append(Binding<T> field) {
@@ -159,7 +172,7 @@ public final class ObjectCodec<T> implements Codec<T> {
     return new ObjectCodec<>(factory, result);
   }
 
-  private record Binding<T>(String name, BiConsumer<T, CompoundNBT> decode,
+  private record Binding<T>(String name, BiFunction<T, CompoundNBT, DataResult<T>> decode,
                             BiConsumer<T, CompoundNBT> encode) {
   }
 }

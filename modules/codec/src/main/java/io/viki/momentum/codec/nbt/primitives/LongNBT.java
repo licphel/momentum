@@ -25,6 +25,7 @@
 package io.viki.momentum.codec.nbt.primitives;
 
 import io.viki.momentum.codec.Codec;
+import io.viki.momentum.codec.DataResult;
 import io.viki.momentum.codec.nbt.*;
 import io.viki.momentum.codec.streaming.BinaryBuffer;
 
@@ -40,8 +41,9 @@ public final class LongNBT implements NumericNBT {
     }
 
     @Override
-    public LongNBT deserialize(NBT nbt) {
-      return (LongNBT) nbt;
+    public DataResult<LongNBT> deserialize(NBT nbt) {
+      return nbt instanceof LongNBT value ? DataResult.success(value)
+          : DataResult.failure("Expected LongNBT, got " + nbt.dataType());
     }
 
     @Override
@@ -50,8 +52,8 @@ public final class LongNBT implements NumericNBT {
     }
 
     @Override
-    public LongNBT deserialize(BinaryBuffer buffer) {
-      return new LongNBT(buffer.readLong());
+    public DataResult<LongNBT> deserialize(BinaryBuffer buffer) {
+      return DataResult.attempt(() -> new LongNBT(buffer.readLong()));
     }
   };
 

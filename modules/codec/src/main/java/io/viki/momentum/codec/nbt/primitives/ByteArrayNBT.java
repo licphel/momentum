@@ -25,6 +25,7 @@
 package io.viki.momentum.codec.nbt.primitives;
 
 import io.viki.momentum.codec.Codec;
+import io.viki.momentum.codec.DataResult;
 import io.viki.momentum.codec.nbt.CompoundNBT;
 import io.viki.momentum.codec.nbt.DataType;
 import io.viki.momentum.codec.nbt.ListNBT;
@@ -46,8 +47,9 @@ public final class ByteArrayNBT implements NBT {
     }
 
     @Override
-    public ByteArrayNBT deserialize(NBT nbt) {
-      return (ByteArrayNBT) nbt;
+    public DataResult<ByteArrayNBT> deserialize(NBT nbt) {
+      return nbt instanceof ByteArrayNBT value ? DataResult.success(value)
+          : DataResult.failure("Expected ByteArrayNBT, got " + nbt.dataType());
     }
 
     @Override
@@ -58,8 +60,13 @@ public final class ByteArrayNBT implements NBT {
     }
 
     @Override
-    public ByteArrayNBT deserialize(BinaryBuffer buffer) {
-      return new ByteArrayNBT(buffer.readBytes(buffer.readInt()));
+    public DataResult<ByteArrayNBT> deserialize(BinaryBuffer buffer) {
+      return DataResult.attempt(buffer::readInt).flatMap(size -> {
+        if (size < 0 || size > buffer.readableBytes()) {
+          return DataResult.failure("Invalid byte array size " + size);
+        }
+        return DataResult.success(new ByteArrayNBT(buffer.readBytes(size)));
+      });
     }
   };
 

@@ -1,5 +1,6 @@
 package io.viki.momentum.input;
 
+import io.viki.momentum.codec.DataResult;
 import io.viki.momentum.codec.Codec;
 import io.viki.momentum.codec.nbt.CompoundNBT;
 import io.viki.momentum.codec.nbt.NBT;
@@ -89,9 +90,9 @@ final class InputMappingCodec implements Codec<HeadlessInputMapping> {
   }
 
   @Override
-  public HeadlessInputMapping deserialize(NBT nbt) {
+  public DataResult<HeadlessInputMapping> deserialize(NBT nbt) {
     if (!(nbt instanceof CompoundNBT tag)) {
-      throw new IllegalArgumentException("Expected input compound");
+      return DataResult.failure("Expected input compound");
     }
     HeadlessInputMapping result = new HeadlessInputMapping();
     for (Action action : actions) {
@@ -101,7 +102,7 @@ final class InputMappingCodec implements Codec<HeadlessInputMapping> {
             e.getDouble("y", 0D), e.getDouble("dx", 0D), e.getDouble("dy", 0D)));
       });
     }
-    return result;
+    return DataResult.success(result);
   }
 
   @Override
@@ -138,16 +139,24 @@ final class InputMappingCodec implements Codec<HeadlessInputMapping> {
   }
 
   @Override
-  public HeadlessInputMapping deserialize(BinaryBuffer buffer) {
+  public DataResult<HeadlessInputMapping> deserialize(BinaryBuffer buffer) {
+    try {
+      return readMapping(buffer);
+    } catch (RuntimeException error) {
+      return DataResult.failure(error.toString());
+    }
+  }
+
+  private DataResult<HeadlessInputMapping> readMapping(BinaryBuffer buffer) {
     int count = buffer.readVarInt();
     if (count < 0 || count > actions.length) {
-      throw new IllegalArgumentException("Invalid input count: " + count);
+      return DataResult.failure("Invalid input count: " + count);
     }
     HeadlessInputMapping result = new HeadlessInputMapping();
     for (int i = 0; i < count; i++) {
       int index = buffer.readVarInt();
       if (index < 0 || index >= actions.length || result.inputs.containsKey(actions[index])) {
-        throw new IllegalArgumentException("Invalid or duplicate input index: " + index);
+        return DataResult.failure("Invalid or duplicate input index: " + index);
       }
       int f = buffer.readVarInt();
       float value = (f & VALUE) == 0 ? 0 : buffer.read() / 127F;
@@ -158,6 +167,6 @@ final class InputMappingCodec implements Codec<HeadlessInputMapping> {
       Input input = state(f, value, x, y, dx, dy);
       result.set(actions[index], input);
     }
-    return result;
+    return DataResult.success(result);
   }
 }

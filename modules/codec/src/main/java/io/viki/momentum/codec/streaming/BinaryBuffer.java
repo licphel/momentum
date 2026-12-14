@@ -24,11 +24,10 @@
 
 package io.viki.momentum.codec.streaming;
 
-import io.viki.momentum.math.util.Mutil;
-
 import io.viki.momentum.codec.Codec;
 import io.viki.momentum.codec.nbt.DataType;
 import io.viki.momentum.codec.nbt.NBT;
+import io.viki.momentum.math.util.Mutil;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteOrder;
@@ -738,7 +737,7 @@ public abstract class BinaryBuffer implements AutoCloseable {
    * @return the deserialized nbt
    */
   public NBT readNBT(DataType type) {
-    return type.codec().deserialize(this);
+    return type.codec().deserialize(this).orThrow();
   }
 
   /**

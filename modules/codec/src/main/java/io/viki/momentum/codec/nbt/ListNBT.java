@@ -25,6 +25,7 @@
 package io.viki.momentum.codec.nbt;
 
 import io.viki.momentum.codec.Codec;
+import io.viki.momentum.codec.DataResult;
 import io.viki.momentum.codec.nbt.primitives.*;
 import io.viki.momentum.codec.streaming.BinaryBuffer;
 import org.jspecify.annotations.Nullable;
@@ -63,11 +64,9 @@ public final class ListNBT implements NBT, Iterable<NBT> {
     }
 
     @Override
-    public ListNBT deserialize(NBT nbt) {
-      if (nbt instanceof ListNBT list) {
-        return list;
-      }
-      throw new IllegalArgumentException("Expected a list, got " + nbt.dataType());
+    public DataResult<ListNBT> deserialize(NBT nbt) {
+      return nbt instanceof ListNBT value ? DataResult.success(value)
+          : DataResult.failure("Expected ListNBT, got " + nbt.dataType());
     }
 
     @Override
@@ -80,14 +79,25 @@ public final class ListNBT implements NBT, Iterable<NBT> {
     }
 
     @Override
-    public ListNBT deserialize(BinaryBuffer buffer) {
-      ListNBT list = new ListNBT();
-      int size = buffer.readInt();
-      for (int i = 0; i < size; i++) {
-        DataType elementType = DataType.fromID(buffer.read());
-        list.add(elementType.codec().deserialize(buffer));
+    public DataResult<ListNBT> deserialize(BinaryBuffer buffer) {
+      try {
+        ListNBT list = new ListNBT();
+        int size = buffer.readInt();
+        if (size < 0 || size > buffer.readableBytes()) {
+          return DataResult.failure("Invalid list size " + size);
+        }
+        for (int i = 0; i < size; i++) {
+          DataType elementType = DataType.fromID(buffer.read());
+          var element = elementType.codec().deserialize(buffer);
+          if (element.error() != null) {
+            return new DataResult<>(null, element.prefix("[" + i + "]: ").error());
+          }
+          list.add(element.value());
+        }
+        return DataResult.success(list);
+      } catch (RuntimeException error) {
+        return DataResult.failure(error.toString());
       }
-      return list;
     }
   };
 
@@ -156,7 +166,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * @param index the zero-based element index
    * @param <T>   the expected tag subtype; no runtime subtype check is performed
-   * @return the stored tag, or {@code null} for a out-of-bounds index
+   * @return the stored tag, or {@code null} for an out-of-bounds index
    */
   @SuppressWarnings("unchecked")
   public <T extends NBT> @Nullable T get(int index) {
@@ -172,7 +182,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * <p>Boolean tags are not numeric values.
    *
    * @param index the zero-based element index
-   * @return the numeric value, or {@code null} for a out-of-bounds index or nonnumeric tag
+   * @return the numeric value, or {@code null} for an out-of-bounds index or nonnumeric tag
    */
   public @Nullable Number getNumber(int index) {
     NBT value = get(index);
@@ -188,7 +198,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * @param index    the zero-based element index
    * @param <T>      the expected tag subtype; no runtime subtype check is performed
    * @param fallback the fallback value to return as-is when no compatible value is available
-   * @return the stored tag, or {@code fallback} for a out-of-bounds index
+   * @return the stored tag, or {@code fallback} for an out-of-bounds index
    */
   public <T extends NBT> T get(int index, T fallback) {
     T value = get(index);
@@ -202,7 +212,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * tags map {@code true} to {@code 1} and {@code false} to {@code 0}.
    *
    * @param index the zero-based element index
-   * @return an optional containing the converted value, or empty for a out-of-bounds index or incompatible tag
+   * @return an optional containing the converted value, or empty for an out-of-bounds index or incompatible tag
    */
   public Optional<Byte> getByte(int index) {
     Number value = getNumber(index);
@@ -218,7 +228,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * <p>Numeric tags use {@link Number#shortValue()} conversion, which may lose precision or narrow the value.
    *
    * @param index the zero-based element index
-   * @return an optional containing the converted value, or empty for a out-of-bounds index or incompatible tag
+   * @return an optional containing the converted value, or empty for an out-of-bounds index or incompatible tag
    */
   public Optional<Short> getShort(int index) {
     Number value = getNumber(index);
@@ -231,7 +241,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * <p>Numeric tags use {@link Number#intValue()} conversion, which may lose precision or narrow the value.
    *
    * @param index the zero-based element index
-   * @return an optional containing the converted value, or empty for a out-of-bounds index or incompatible tag
+   * @return an optional containing the converted value, or empty for an out-of-bounds index or incompatible tag
    */
   public Optional<Integer> getInt(int index) {
     Number value = getNumber(index);
@@ -244,7 +254,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * <p>Numeric tags use {@link Number#longValue()} conversion, which may lose precision or narrow the value.
    *
    * @param index the zero-based element index
-   * @return an optional containing the converted value, or empty for a out-of-bounds index or incompatible tag
+   * @return an optional containing the converted value, or empty for an out-of-bounds index or incompatible tag
    */
   public Optional<Long> getLong(int index) {
     Number value = getNumber(index);
@@ -257,7 +267,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * <p>Numeric tags use {@link Number#floatValue()} conversion, which may lose precision or narrow the value.
    *
    * @param index the zero-based element index
-   * @return an optional containing the converted value, or empty for a out-of-bounds index or incompatible tag
+   * @return an optional containing the converted value, or empty for an out-of-bounds index or incompatible tag
    */
   public Optional<Float> getFloat(int index) {
     Number value = getNumber(index);
@@ -270,7 +280,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * <p>Numeric tags use {@link Number#doubleValue()} conversion, which may lose precision or narrow the value.
    *
    * @param index the zero-based element index
-   * @return an optional containing the converted value, or empty for a out-of-bounds index or incompatible tag
+   * @return an optional containing the converted value, or empty for an out-of-bounds index or incompatible tag
    */
   public Optional<Double> getDouble(int index) {
     Number value = getNumber(index);
@@ -283,7 +293,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * <p>Boolean tags are returned directly; numeric tags are true when their {@link Number#longValue()} is nonzero.
    *
    * @param index the zero-based element index
-   * @return an optional containing the converted value, or empty for a out-of-bounds index or incompatible tag
+   * @return an optional containing the converted value, or empty for an out-of-bounds index or incompatible tag
    */
   public Optional<Boolean> getBoolean(int index) {
     NBT value = get(index);
@@ -298,7 +308,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * Returns the value at the index as a string.
    *
    * @param index the zero-based element index
-   * @return an optional containing the stored value, or empty for a out-of-bounds index or incompatible tag
+   * @return an optional containing the stored value, or empty for an out-of-bounds index or incompatible tag
    */
   public Optional<String> getString(int index) {
     NBT value = get(index);
@@ -313,7 +323,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * @param index    the zero-based element index
    * @param fallback the fallback value to return as-is when no compatible value is available
-   * @return the converted value, or {@code fallback} for a out-of-bounds index or incompatible tag
+   * @return the converted value, or {@code fallback} for an out-of-bounds index or incompatible tag
    */
   public byte getByte(int index, byte fallback) {
     Number value = getNumber(index);
@@ -330,7 +340,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * @param index    the zero-based element index
    * @param fallback the fallback value to return as-is when no compatible value is available
-   * @return the converted value, or {@code fallback} for a out-of-bounds index or incompatible tag
+   * @return the converted value, or {@code fallback} for an out-of-bounds index or incompatible tag
    */
   public short getShort(int index, short fallback) {
     Number value = getNumber(index);
@@ -344,7 +354,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * @param index    the zero-based element index
    * @param fallback the fallback value to return as-is when no compatible value is available
-   * @return the converted value, or {@code fallback} for a out-of-bounds index or incompatible tag
+   * @return the converted value, or {@code fallback} for an out-of-bounds index or incompatible tag
    */
   public int getInt(int index, int fallback) {
     Number value = getNumber(index);
@@ -358,7 +368,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * @param index    the zero-based element index
    * @param fallback the fallback value to return as-is when no compatible value is available
-   * @return the converted value, or {@code fallback} for a out-of-bounds index or incompatible tag
+   * @return the converted value, or {@code fallback} for an out-of-bounds index or incompatible tag
    */
   public long getLong(int index, long fallback) {
     Number value = getNumber(index);
@@ -372,7 +382,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * @param index    the zero-based element index
    * @param fallback the fallback value to return as-is when no compatible value is available
-   * @return the converted value, or {@code fallback} for a out-of-bounds index or incompatible tag
+   * @return the converted value, or {@code fallback} for an out-of-bounds index or incompatible tag
    */
   public float getFloat(int index, float fallback) {
     Number value = getNumber(index);
@@ -386,7 +396,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * @param index    the zero-based element index
    * @param fallback the fallback value to return as-is when no compatible value is available
-   * @return the converted value, or {@code fallback} for a out-of-bounds index or incompatible tag
+   * @return the converted value, or {@code fallback} for an out-of-bounds index or incompatible tag
    */
   public double getDouble(int index, double fallback) {
     Number value = getNumber(index);
@@ -400,7 +410,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * @param index    the zero-based element index
    * @param fallback the fallback value to return as-is when no compatible value is available
-   * @return the converted value, or {@code fallback} for a out-of-bounds index or incompatible tag
+   * @return the converted value, or {@code fallback} for an out-of-bounds index or incompatible tag
    */
   public boolean getBoolean(int index, boolean fallback) {
     NBT v = get(index);
@@ -429,7 +439,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * <p>The stored value is returned by reference; changes to it affect this container.
    *
    * @param index the zero-based element index
-   * @return an optional containing the stored value, or empty for a out-of-bounds index or incompatible tag
+   * @return an optional containing the stored value, or empty for an out-of-bounds index or incompatible tag
    */
   public Optional<byte[]> getBytes(int index) {
     NBT value = get(index);
@@ -443,7 +453,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * @param index    the zero-based element index
    * @param fallback the fallback value to return as-is when no compatible value is available
-   * @return the stored value, or {@code fallback} for a out-of-bounds index or incompatible tag
+   * @return the stored value, or {@code fallback} for an out-of-bounds index or incompatible tag
    */
   public byte[] getBytes(int index, byte[] fallback) {
     return getBytes(index).orElse(fallback);
@@ -454,11 +464,11 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * <p>The stored value is returned by reference; changes to it affect this container.
    *
-   * <p>The fallback supplier is invoked only for a out-of-bounds index or incompatible tag.
+   * <p>The fallback supplier is invoked only for an out-of-bounds index or incompatible tag.
    *
    * @param index    the zero-based element index
    * @param fallback supplies a non-null fallback value only when no compatible value is available
-   * @return the stored value, or the supplied fallback value for a out-of-bounds index or incompatible tag
+   * @return the stored value, or the supplied fallback value for an out-of-bounds index or incompatible tag
    */
   public byte[] getBytes(int index, Supplier<? extends byte[]> fallback) {
     return getBytes(index).orElseGet(fallback);
@@ -470,7 +480,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * <p>The stored value is returned by reference; changes to it affect this container.
    *
    * @param index the zero-based element index
-   * @return an optional containing the stored value, or empty for a out-of-bounds index or incompatible tag
+   * @return an optional containing the stored value, or empty for an out-of-bounds index or incompatible tag
    */
   public Optional<CompoundNBT> getCompound(int index) {
     NBT value = get(index);
@@ -484,7 +494,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * @param index    the zero-based element index
    * @param fallback the fallback value to return as-is when no compatible value is available
-   * @return the stored value, or {@code fallback} for a out-of-bounds index or incompatible tag
+   * @return the stored value, or {@code fallback} for an out-of-bounds index or incompatible tag
    */
   public CompoundNBT getCompound(int index, CompoundNBT fallback) {
     return getCompound(index).orElse(fallback);
@@ -495,11 +505,11 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * <p>The stored value is returned by reference; changes to it affect this container.
    *
-   * <p>The fallback supplier is invoked only for a out-of-bounds index or incompatible tag.
+   * <p>The fallback supplier is invoked only for an out-of-bounds index or incompatible tag.
    *
    * @param index    the zero-based element index
    * @param fallback supplies a non-null fallback value only when no compatible value is available
-   * @return the stored value, or the supplied fallback value for a out-of-bounds index or incompatible tag
+   * @return the stored value, or the supplied fallback value for an out-of-bounds index or incompatible tag
    */
   public CompoundNBT getCompound(int index, Supplier<? extends CompoundNBT> fallback) {
     return getCompound(index).orElseGet(fallback);
@@ -511,7 +521,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * <p>The stored value is returned by reference; changes to it affect this container.
    *
    * @param index the zero-based element index
-   * @return an optional containing the stored value, or empty for a out-of-bounds index or incompatible tag
+   * @return an optional containing the stored value, or empty for an out-of-bounds index or incompatible tag
    */
   public Optional<ListNBT> getList(int index) {
     NBT value = get(index);
@@ -525,7 +535,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * @param index    the zero-based element index
    * @param fallback the fallback value to return as-is when no compatible value is available
-   * @return the stored value, or {@code fallback} for a out-of-bounds index or incompatible tag
+   * @return the stored value, or {@code fallback} for an out-of-bounds index or incompatible tag
    */
   public ListNBT getList(int index, ListNBT fallback) {
     return getList(index).orElse(fallback);
@@ -536,11 +546,11 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * <p>The stored value is returned by reference; changes to it affect this container.
    *
-   * <p>The fallback supplier is invoked only for a out-of-bounds index or incompatible tag.
+   * <p>The fallback supplier is invoked only for an out-of-bounds index or incompatible tag.
    *
    * @param index    the zero-based element index
    * @param fallback supplies a non-null fallback value only when no compatible value is available
-   * @return the stored value, or the supplied fallback value for a out-of-bounds index or incompatible tag
+   * @return the stored value, or the supplied fallback value for an out-of-bounds index or incompatible tag
    */
   public ListNBT getList(int index, Supplier<? extends ListNBT> fallback) {
     return getList(index).orElseGet(fallback);
@@ -554,7 +564,7 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * @param index the zero-based element index
    * @param <T>   the expected tag subtype; no runtime subtype check is performed
-   * @return an optional containing the stored tag, or empty for a out-of-bounds index
+   * @return an optional containing the stored tag, or empty for an out-of-bounds index
    */
   public <T extends NBT> Optional<T> tryGet(int index) {
     return Optional.ofNullable(get(index));
@@ -566,12 +576,12 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * <p>The caller must ensure that the stored tag matches the expected subtype.
    * A stored {@link NullNBT} is returned as a tag and is not treated as absent.
    *
-   * <p>The fallback supplier is invoked only for a out-of-bounds index.
+   * <p>The fallback supplier is invoked only for an out-of-bounds index.
    *
    * @param index    the zero-based element index
    * @param <T>      the expected tag subtype; no runtime subtype check is performed
    * @param fallback supplies a non-null fallback value only when no compatible value is available
-   * @return the stored tag, or the supplied fallback value for a out-of-bounds index
+   * @return the stored tag, or the supplied fallback value for an out-of-bounds index
    */
   public <T extends NBT> T get(int index, Supplier<? extends T> fallback) {
     T value = get(index);
@@ -584,11 +594,11 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    * <p>Numeric tags use {@link Number#byteValue()} conversion, which may lose precision or narrow the value. Boolean
    * tags map {@code true} to {@code 1} and {@code false} to {@code 0}.
    *
-   * <p>The fallback supplier is invoked only for a out-of-bounds index or incompatible tag.
+   * <p>The fallback supplier is invoked only for an out-of-bounds index or incompatible tag.
    *
    * @param index    the zero-based element index
    * @param fallback supplies a non-null fallback value only when no compatible value is available
-   * @return the converted value, or the supplied fallback value for a out-of-bounds index or incompatible tag
+   * @return the converted value, or the supplied fallback value for an out-of-bounds index or incompatible tag
    */
   public byte getByte(int index, Supplier<? extends Byte> fallback) {
     return getByte(index).orElseGet(fallback);
@@ -599,11 +609,11 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * <p>Numeric tags use {@link Number#shortValue()} conversion, which may lose precision or narrow the value.
    *
-   * <p>The fallback supplier is invoked only for a out-of-bounds index or incompatible tag.
+   * <p>The fallback supplier is invoked only for an out-of-bounds index or incompatible tag.
    *
    * @param index    the zero-based element index
    * @param fallback supplies a non-null fallback value only when no compatible value is available
-   * @return the converted value, or the supplied fallback value for a out-of-bounds index or incompatible tag
+   * @return the converted value, or the supplied fallback value for an out-of-bounds index or incompatible tag
    */
   public short getShort(int index, Supplier<? extends Short> fallback) {
     return getShort(index).orElseGet(fallback);
@@ -614,11 +624,11 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * <p>Numeric tags use {@link Number#intValue()} conversion, which may lose precision or narrow the value.
    *
-   * <p>The fallback supplier is invoked only for a out-of-bounds index or incompatible tag.
+   * <p>The fallback supplier is invoked only for an out-of-bounds index or incompatible tag.
    *
    * @param index    the zero-based element index
    * @param fallback supplies a non-null fallback value only when no compatible value is available
-   * @return the converted value, or the supplied fallback value for a out-of-bounds index or incompatible tag
+   * @return the converted value, or the supplied fallback value for an out-of-bounds index or incompatible tag
    */
   public int getInt(int index, Supplier<? extends Integer> fallback) {
     return getInt(index).orElseGet(fallback);
@@ -629,11 +639,11 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * <p>Numeric tags use {@link Number#longValue()} conversion, which may lose precision or narrow the value.
    *
-   * <p>The fallback supplier is invoked only for a out-of-bounds index or incompatible tag.
+   * <p>The fallback supplier is invoked only for an out-of-bounds index or incompatible tag.
    *
    * @param index    the zero-based element index
    * @param fallback supplies a non-null fallback value only when no compatible value is available
-   * @return the converted value, or the supplied fallback value for a out-of-bounds index or incompatible tag
+   * @return the converted value, or the supplied fallback value for an out-of-bounds index or incompatible tag
    */
   public long getLong(int index, Supplier<? extends Long> fallback) {
     return getLong(index).orElseGet(fallback);
@@ -644,11 +654,11 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * <p>Numeric tags use {@link Number#floatValue()} conversion, which may lose precision or narrow the value.
    *
-   * <p>The fallback supplier is invoked only for a out-of-bounds index or incompatible tag.
+   * <p>The fallback supplier is invoked only for an out-of-bounds index or incompatible tag.
    *
    * @param index    the zero-based element index
    * @param fallback supplies a non-null fallback value only when no compatible value is available
-   * @return the converted value, or the supplied fallback value for a out-of-bounds index or incompatible tag
+   * @return the converted value, or the supplied fallback value for an out-of-bounds index or incompatible tag
    */
   public float getFloat(int index, Supplier<? extends Float> fallback) {
     return getFloat(index).orElseGet(fallback);
@@ -659,11 +669,11 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * <p>Numeric tags use {@link Number#doubleValue()} conversion, which may lose precision or narrow the value.
    *
-   * <p>The fallback supplier is invoked only for a out-of-bounds index or incompatible tag.
+   * <p>The fallback supplier is invoked only for an out-of-bounds index or incompatible tag.
    *
    * @param index    the zero-based element index
    * @param fallback supplies a non-null fallback value only when no compatible value is available
-   * @return the converted value, or the supplied fallback value for a out-of-bounds index or incompatible tag
+   * @return the converted value, or the supplied fallback value for an out-of-bounds index or incompatible tag
    */
   public double getDouble(int index, Supplier<? extends Double> fallback) {
     return getDouble(index).orElseGet(fallback);
@@ -674,11 +684,11 @@ public final class ListNBT implements NBT, Iterable<NBT> {
    *
    * <p>Boolean tags are returned directly; numeric tags are true when their {@link Number#longValue()} is nonzero.
    *
-   * <p>The fallback supplier is invoked only for a out-of-bounds index or incompatible tag.
+   * <p>The fallback supplier is invoked only for an out-of-bounds index or incompatible tag.
    *
    * @param index    the zero-based element index
    * @param fallback supplies a non-null fallback value only when no compatible value is available
-   * @return the converted value, or the supplied fallback value for a out-of-bounds index or incompatible tag
+   * @return the converted value, or the supplied fallback value for an out-of-bounds index or incompatible tag
    */
   public boolean getBoolean(int index, Supplier<? extends Boolean> fallback) {
     return getBoolean(index).orElseGet(fallback);
@@ -687,11 +697,11 @@ public final class ListNBT implements NBT, Iterable<NBT> {
   /**
    * Returns the value at the index as a string.
    *
-   * <p>The fallback supplier is invoked only for a out-of-bounds index or incompatible tag.
+   * <p>The fallback supplier is invoked only for an out-of-bounds index or incompatible tag.
    *
    * @param index    the zero-based element index
    * @param fallback supplies a non-null fallback value only when no compatible value is available
-   * @return the stored value, or the supplied fallback value for a out-of-bounds index or incompatible tag
+   * @return the stored value, or the supplied fallback value for an out-of-bounds index or incompatible tag
    */
   public String getString(int index, Supplier<? extends String> fallback) {
     return getString(index).orElseGet(fallback);

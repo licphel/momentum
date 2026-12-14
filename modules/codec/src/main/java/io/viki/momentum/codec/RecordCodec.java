@@ -27,10 +27,10 @@ public final class RecordCodec<T> {
   /**
    * Adds a required field to this schema.
    *
-   * @param name the literal compound-field name
-   * @param codec converts the field value
+   * @param name   the literal compound-field name
+   * @param codec  converts the field value
    * @param getter obtains the field value from the encoded object
-   * @param <V> the field value type
+   * @param <V>    the field value type
    * @return a schema containing the added field
    * @throws IllegalArgumentException if the schema already declares {@code name}
    */
@@ -42,11 +42,11 @@ public final class RecordCodec<T> {
    * Adds an optional field whose fallback is used only when the field is missing.
    * Mutable defaults should use {@link #optionalFieldGet(String, Codec, Function, Supplier)}.
    *
-   * @param name the literal compound-field name
-   * @param codec converts the field value
-   * @param getter obtains the field value from the encoded object
+   * @param name     the literal compound-field name
+   * @param codec    converts the field value
+   * @param getter   obtains the field value from the encoded object
    * @param fallback the value used when the field is missing
-   * @param <V> the field value type
+   * @param <V>      the field value type
    * @return a schema containing the optional field
    * @throws IllegalArgumentException if the schema already declares {@code name}
    */
@@ -57,11 +57,11 @@ public final class RecordCodec<T> {
   /**
    * Adds an optional field whose fallback is created for each decode when the field is missing.
    *
-   * @param name the literal compound-field name
-   * @param codec converts the field value
-   * @param getter obtains the field value from the encoded object
+   * @param name     the literal compound-field name
+   * @param codec    converts the field value
+   * @param getter   obtains the field value from the encoded object
    * @param fallback creates a fallback value for a missing field
-   * @param <V> the field value type
+   * @param <V>      the field value type
    * @return a schema containing the optional field
    * @throws IllegalArgumentException if the schema already declares {@code name}
    */
@@ -73,10 +73,10 @@ public final class RecordCodec<T> {
   /**
    * Adds an optional value field that is omitted when empty and defaults to empty when absent or null.
    *
-   * @param name the literal compound-field name
-   * @param codec converts the contained value
+   * @param name   the literal compound-field name
+   * @param codec  converts the contained value
    * @param getter obtains the optional value from the encoded object
-   * @param <V> the contained value type
+   * @param <V>    the contained value type
    * @return a schema containing the optional field
    * @throws IllegalArgumentException if the schema already declares {@code name}
    */
@@ -91,7 +91,7 @@ public final class RecordCodec<T> {
    * @return a codec that encodes this schema and constructs decoded values
    */
   public Codec<T> create(Function<Values, T> constructor) {
-    return Codec.object(value -> {
+    return Codec.objectResult(value -> {
       CompoundNBT data = new CompoundNBT();
       for (Field<T, ?> field : fields) {
         field.write(value, data);
@@ -99,10 +99,18 @@ public final class RecordCodec<T> {
       return data;
     }, data -> {
       Map<String, Object> values = new LinkedHashMap<>();
+      var errors = new ArrayList<String>();
       for (Field<T, ?> field : fields) {
-        values.put(field.name, field.read(data));
+        var result = field.read(data);
+        if (result.error() != null) errors.addAll(result.error());
+        if (result.value() != null) {
+          values.put(field.name, result.value());
+        }
       }
-      return constructor.apply(new Values(values));
+      if (values.size() != fields.size()) {
+        return new DataResult<>(null, errors);
+      }
+      return new DataResult<>(new Values(values), errors).map(constructor);
     });
   }
 
@@ -129,7 +137,7 @@ public final class RecordCodec<T> {
      * Returns a previously declared field value.
      *
      * @param name the literal field name
-     * @param <V> the declared field value type
+     * @param <V>  the declared field value type
      * @return the value associated with {@code name}
      * @throws IllegalArgumentException if {@code name} was not declared in the schema
      */
@@ -144,8 +152,11 @@ public final class RecordCodec<T> {
 
   private record Field<T, V>(String name, Codec<V> codec, Function<T, V> getter,
                              @Nullable Supplier<V> fallback, boolean omitEmpty) {
-    V read(CompoundNBT data) {
-      return data.directGet(name) == null && fallback != null ? fallback.get() : codec.readField(data, name);
+    DataResult<V> read(CompoundNBT data) {
+      if (data.directGet(name) == null && fallback != null) {
+        return DataResult.attempt(fallback).prefix("Field '" + name + "': ");
+      }
+      return codec.readField(data, name);
     }
 
     void write(T object, CompoundNBT data) {

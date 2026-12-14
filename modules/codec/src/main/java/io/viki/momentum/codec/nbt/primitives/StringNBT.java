@@ -25,6 +25,7 @@
 package io.viki.momentum.codec.nbt.primitives;
 
 import io.viki.momentum.codec.Codec;
+import io.viki.momentum.codec.DataResult;
 import io.viki.momentum.codec.nbt.CompoundNBT;
 import io.viki.momentum.codec.nbt.DataType;
 import io.viki.momentum.codec.nbt.ListNBT;
@@ -45,8 +46,9 @@ public final class StringNBT implements NBT {
     }
 
     @Override
-    public StringNBT deserialize(NBT nbt) {
-      return (StringNBT) nbt;
+    public DataResult<StringNBT> deserialize(NBT nbt) {
+      return nbt instanceof StringNBT value ? DataResult.success(value)
+          : DataResult.failure("Expected StringNBT, got " + nbt.dataType());
     }
 
     @Override
@@ -55,8 +57,8 @@ public final class StringNBT implements NBT {
     }
 
     @Override
-    public StringNBT deserialize(BinaryBuffer buffer) {
-      return new StringNBT(buffer.readUTF8());
+    public DataResult<StringNBT> deserialize(BinaryBuffer buffer) {
+      return DataResult.attempt(() -> new StringNBT(buffer.readUTF8()));
     }
   };
 

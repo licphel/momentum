@@ -46,7 +46,7 @@ public final class InputBindings implements InputMapping {
     return tag;
   }, tag -> {
     InputBindings result = new InputBindings();
-    DEFINITIONS.readField(tag, "bindings").forEach((id, definitions) ->
+    DEFINITIONS.readField(tag, "bindings").orThrow().forEach((id, definitions) ->
         result.bind(new Action(id), definitions.toArray(BindingDefinition[]::new)));
     return result;
   });

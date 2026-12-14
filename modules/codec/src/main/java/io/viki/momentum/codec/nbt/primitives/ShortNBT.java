@@ -25,6 +25,7 @@
 package io.viki.momentum.codec.nbt.primitives;
 
 import io.viki.momentum.codec.Codec;
+import io.viki.momentum.codec.DataResult;
 import io.viki.momentum.codec.nbt.*;
 import io.viki.momentum.codec.streaming.BinaryBuffer;
 
@@ -40,8 +41,9 @@ public final class ShortNBT implements NumericNBT {
     }
 
     @Override
-    public ShortNBT deserialize(NBT nbt) {
-      return (ShortNBT) nbt;
+    public DataResult<ShortNBT> deserialize(NBT nbt) {
+      return nbt instanceof ShortNBT value ? DataResult.success(value)
+          : DataResult.failure("Expected ShortNBT, got " + nbt.dataType());
     }
 
     @Override
@@ -50,8 +52,8 @@ public final class ShortNBT implements NumericNBT {
     }
 
     @Override
-    public ShortNBT deserialize(BinaryBuffer buffer) {
-      return new ShortNBT(buffer.readShort());
+    public DataResult<ShortNBT> deserialize(BinaryBuffer buffer) {
+      return DataResult.attempt(() -> new ShortNBT(buffer.readShort()));
     }
   };
 
