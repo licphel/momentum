@@ -14,6 +14,7 @@ import java.util.*;
 public final class Components {
   /** Empty dispatch plan shared by definitions without component bindings. */
   public static final Components EMPTY = new Components(List.of());
+
   private final List<ComponentBinding> bindings;
   private final List<Component> ordered;
   private final Map<Class<?>, Component> instances;

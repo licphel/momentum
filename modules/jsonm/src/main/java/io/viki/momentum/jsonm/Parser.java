@@ -13,11 +13,13 @@ import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.regex.Pattern;
 
-/** Single-use parser. Captured expressions never retain the input or parser cursor. */
+/** Single-use parser. Only line-conditional bodies retain source text for later selection. */
 final class Parser {
   private static final Pattern NAME = Pattern.compile("[a-zA-Z_]\\w*");
   private static final Pattern PATH = Pattern.compile("(?:[$][{]\\w+[}]|[a-zA-Z0-9_./:+-])+");
   private static final Pattern NUMBER = Pattern.compile("-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?");
+  private static final Pattern ENV_NUMBER = Pattern.compile("(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?[fFdD]?");
+  private static final Pattern OPERATOR = Pattern.compile("&&|\\|\\||==|!=|<=|>=|[<>+*/%-]");
   private static final Pattern SPACE = Pattern.compile("(?:\\s+|//[^\\n]*|/\\*(?s:.*?)\\*/)*");
   private final String text;
   private int pos;
@@ -80,12 +82,23 @@ final class Parser {
     } else {
       pos = start;
     }
+    var lines = ConditionalLines.compile(text);
+    if (lines == null) return new Jsonm.Source(params, body());
+    int offset = pos;
+    return new Jsonm.Source(params, scope -> {
+      var selected = new Parser(lines.select(scope));
+      selected.pos = offset;
+      return selected.body().eval(scope);
+    });
+  }
+
+  private Expression body() {
     Expression body = value();
     skip();
     if (pos != text.length()) {
       throw error("Unexpected input");
     }
-    return new Jsonm.Source(params, body);
+    return body;
   }
 
   /**
@@ -105,6 +118,28 @@ final class Parser {
     }
     if (take("@")) {
       String name = token(PATH);
+      if (name.equals("filter")) {
+        expect("(");
+        Expression source = value();
+        expect(",");
+        var predicate = expression(0);
+        expect(")");
+        return scope -> predicate.filter(scope, source.eval(scope));
+      }
+      if (name.equals("choice") || name.equals("expr")) {
+        expect("(");
+        var expression = expression(0);
+        if (name.equals("expr")) {
+          expect(")");
+          return scope -> NBT.wrap(expression.value(new EnvExpression.Context(scope)));
+        }
+        expect(",");
+        Expression yes = value();
+        expect(",");
+        Expression no = value();
+        expect(")");
+        return scope -> expression.test(new EnvExpression.Context(scope)) ? yes.eval(scope) : no.eval(scope);
+      }
       List<Argument> args = take("(") ? arguments(")", true) : List.of();
       return scope -> {
         var named = new LinkedHashMap<String, NBT>();
@@ -199,6 +234,81 @@ final class Parser {
       }
     }
     return args;
+  }
+
+  EnvExpression condition() {
+    var result = expression(0);
+    skip();
+    if (pos != text.length()) throw error("Unexpected condition input");
+    return result;
+  }
+
+  /** Precedence climbing. Operators on the same level associate to the left. */
+  private EnvExpression expression(int minimum) {
+    EnvExpression left = operand();
+    while (true) {
+      skip();
+      var match = OPERATOR.matcher(text).region(pos, text.length());
+      if (!match.lookingAt()) return left;
+      String op = match.group();
+      int precedence = switch (op) {
+        case "||" -> 1;
+        case "&&" -> 2;
+        case "==", "!=" -> 3;
+        case "<", "<=", ">", ">=" -> 4;
+        case "+", "-" -> 5;
+        case "*", "/", "%" -> 6;
+        default -> throw error("Unknown operator " + op);
+      };
+      if (precedence < minimum) return left;
+      pos = match.end();
+      left = EnvExpression.binary(op, left, expression(precedence + 1));
+    }
+  }
+
+  private EnvExpression operand() {
+    if (take("@contains")) {
+      expect("(");
+      Expression source = value();
+      expect(",");
+      var candidate = expression(0);
+      expect(")");
+      return env -> env.contains(source, candidate.value(env));
+    }
+    if (take("!")) {
+      var inner = operand();
+      return env -> !inner.test(env);
+    }
+    if (take("-")) return EnvExpression.binary("*", env -> -1, operand());
+    if (take("(")) {
+      var inner = expression(0);
+      expect(")");
+      return inner;
+    }
+    if (quoted()) {
+      String literal = string();
+      return env -> literal;
+    }
+    if (ENV_NUMBER.matcher(text).region(pos, text.length()).lookingAt()) {
+      String raw = token(ENV_NUMBER);
+      Number literal;
+      if (raw.endsWith("f") || raw.endsWith("F")) literal = Float.valueOf(raw);
+      else if (raw.contains(".") || raw.contains("e") || raw.contains("E")
+          || raw.endsWith("d") || raw.endsWith("D")) literal = Double.valueOf(raw);
+      else literal = Integer.valueOf(raw);
+      return env -> literal;
+    }
+    String name = token(NAME);
+    if (name.equals("true") || name.equals("false")) {
+      boolean value = Boolean.parseBoolean(name);
+      return env -> value;
+    }
+    if (name.equals("defined") && take("(")) {
+      String variable = token(NAME);
+      expect(")");
+      return env -> env.variables().containsKey(variable);
+    }
+    return EnvExpression.variable(name);
   }
 
   private boolean quoted() {

@@ -27,7 +27,6 @@ package io.viki.momentum.tag;
 import io.viki.momentum.codec.nbt.CompoundNBT;
 import io.viki.momentum.codec.nbt.ListNBT;
 import io.viki.momentum.codec.nbt.primitives.StringNBT;
-import io.viki.momentum.jsonm.Jsonm;
 import io.viki.momentum.registry.Registry;
 import io.viki.momentum.registry.RegistryEntry;
 import io.viki.momentum.util.Identifier;
@@ -39,7 +38,7 @@ import java.util.function.Function;
 /**
  * Collects named groups of entries from one registry and resolves their membership together.
  * A definition may reference a tag loaded later. {@link #resolve()} expands these references
- * through {@link Jsonm} before exposing the resulting tags to readers.
+ * once per distinct tag before exposing the resulting tags to readers.
  *
  * <p>In both list and object roots, an unqualified entry name or
  * {@code #} reference inherits the namespace of the tag declaring it. Explicit namespaces
@@ -53,8 +52,12 @@ import java.util.function.Function;
  */
 public final class TagManager<T extends RegistryEntry<?>> {
   private final Registry<T> registry;
-  private final Map<Identifier, Jsonm.Source> sources = new LinkedHashMap<>();
-  private final Map<Identifier, Function<Jsonm, Tag<T>>> mappings = new LinkedHashMap<>();
+  @FunctionalInterface
+  private interface Definition<T> {
+    Tag<T> build(Function<Identifier, Tag<T>> lookup);
+  }
+
+  private final Map<Identifier, Definition<T>> definitions = new LinkedHashMap<>();
   private Map<Identifier, Tag<T>> tags = Map.of();
   private boolean resolved;
 
@@ -85,7 +88,7 @@ public final class TagManager<T extends RegistryEntry<?>> {
     if (resolved) {
       throw new IllegalStateException("Already resolved " + key);
     }
-    var entries = new ListNBT();
+    var entries = new LinkedHashSet<Identifier>();
     var references = new ArrayList<Identifier>();
     for (var value : values) {
       if (!(value instanceof StringNBT text)) {
@@ -95,11 +98,18 @@ public final class TagManager<T extends RegistryEntry<?>> {
       if (name.startsWith("#")) {
         references.add(resolveId(key, name.substring(1)));
       } else {
-        entries.add(new StringNBT(resolveId(key, name).toString()));
+        entries.add(resolveId(key, name));
       }
     }
-    sources.put(key, Jsonm.concat(entries, references));
-    mappings.remove(key);
+    definitions.put(key, lookup -> {
+      var result = new LinkedHashSet<T>();
+      for (var id : entries) {
+        T entry = registry.get(id);
+        if (entry != null) result.add(entry);
+      }
+      for (var id : references) result.addAll(lookup.apply(id).values());
+      return new SimpleTag<>(key, result);
+    });
   }
 
   /**
@@ -121,22 +131,19 @@ public final class TagManager<T extends RegistryEntry<?>> {
     }
     var direct = new LinkedHashMap<Identifier, V>();
     var refs = new LinkedHashMap<Identifier, V>();
-    var keys = new ListNBT();
     for (var entry : tag) {
       Object raw = entry.getValue().asObject();
       if (raw == null) {
         continue;
       }
       String name = entry.getKey();
-      keys.add(new StringNBT(name));
       if (name.startsWith("#")) {
         refs.put(resolveId(key, name.substring(1)), extractor.apply(raw));
       } else {
         direct.put(resolveId(key, name), extractor.apply(raw));
       }
     }
-    load(key, keys);
-    mappings.put(key, compiler -> {
+    definitions.put(key, lookup -> {
       var result = new LinkedHashMap<T, V>();
       direct.forEach((id, value) -> {
         T entry = registry.get(id);
@@ -144,28 +151,21 @@ public final class TagManager<T extends RegistryEntry<?>> {
           result.put(entry, value);
         }
       });
-      refs.forEach((id, value) -> members(compiler, id).forEach(entry -> result.put(entry, value)));
+      refs.forEach((id, value) -> lookup.apply(id).values().forEach(entry -> result.put(entry, value)));
       return new SimpleTagMap<>(key, result);
     });
   }
 
-  /**
-   * Collects distinct registered members in expansion order. Unknown entry IDs contribute no members.
-   *
-   * @param compiler the expansion context for the pending definitions
-   * @param key the tag to expand
-   * @return the registered entries in first-occurrence order
-   * @throws IllegalArgumentException if a reference is missing or cyclic
-   */
-  private Set<T> members(Jsonm compiler, Identifier key) {
-    var entries = new LinkedHashSet<T>();
-    for (var value : (ListNBT) compiler.expand(key)) {
-      T entry = registry.get(Identifier.of(((StringNBT) value).get()));
-      if (entry != null) {
-        entries.add(entry);
-      }
-    }
-    return entries;
+  private Tag<T> resolve(Identifier key, Map<Identifier, Tag<T>> cache, Set<Identifier> path) {
+    var cached = cache.get(key);
+    if (cached != null) return cached;
+    var definition = definitions.get(key);
+    if (definition == null) throw new IllegalArgumentException("Unknown tag " + key + " referenced by " + path);
+    if (!path.add(key)) throw new IllegalArgumentException("Circular tag reference " + path + " -> " + key);
+    var tag = definition.build(id -> resolve(id, cache, path));
+    path.remove(key);
+    cache.put(key, tag);
+    return tag;
   }
 
   /**
@@ -179,15 +179,14 @@ public final class TagManager<T extends RegistryEntry<?>> {
     if (resolved) {
       return;
     }
-    var compiler = new Jsonm(id -> Objects.requireNonNull(sources.get(id), "Unknown tag " + id));
+    var cache = new HashMap<Identifier, Tag<T>>();
+    var path = new LinkedHashSet<Identifier>();
     var result = new LinkedHashMap<Identifier, Tag<T>>();
-    for (Identifier key : sources.keySet()) {
-      var mapping = mappings.get(key);
-      result.put(key, mapping == null ? new SimpleTag<>(key, members(compiler, key)) : mapping.apply(compiler));
+    for (Identifier key : definitions.keySet()) {
+      result.put(key, resolve(key, cache, path));
     }
     tags = Collections.unmodifiableMap(result);
-    sources.clear();
-    mappings.clear();
+    definitions.clear();
     resolved = true;
   }
 

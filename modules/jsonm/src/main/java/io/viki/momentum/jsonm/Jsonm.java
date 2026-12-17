@@ -31,11 +31,17 @@ import java.util.regex.Pattern;
  * </ul>
  *
  * <p>Built-in names take precedence over document calls. {@code @get} follows a required
- * path, {@code @map} assigns a copy of a value to each key, and {@code @select} retains
+ * path or returns an optional default. {@code @put} writes a path. {@code @map} assigns a copy of a value to each key, and {@code @select} retains
  * requested fields. {@code @discard} silently skips missing fields and missing intermediate
  * keys, then continues with the remaining paths. Empty paths and traversal through an
  * existing non-object still fail. {@code @remove} filters matching list elements and
- * {@code @union} keeps distinct elements in encounter order.
+ * {@code @union} keeps distinct elements in encounter order. {@code @concact} retains duplicates.
+ * {@code @keys}, {@code @vals} and {@code @flatten} preserve object iteration order.
+ * {@code @filter} evaluates a predicate per element with value and index bindings, plus key for objects.
+ * {@code @contains} tests list membership, object keys or substrings. A filter indexes each referenced
+ * list once per evaluation. String operations include {@code @concat}, {@code @join}, {@code @split},
+ * {@code @repeat}, {@code @upper}, {@code @lower}, {@code @cap} and {@code @uncap}.
+ * {@code @choice} evaluates only the branch selected by the expansion flags.
  *
  * <p>Each expansion owns its bindings and recursion stack. Provider access follows provider threading rules.
  */
@@ -113,7 +119,28 @@ public final class Jsonm {
    * @throws IllegalArgumentException if lookup, argument binding, or evaluation fails, including recursive calls
    */
   public NBT expand(Identifier id) {
-    return new Scope(provider, id, id, new LinkedHashSet<>(), Map.of()).invoke(id, List.of(), Map.of());
+    return expand(id, Map.of());
+  }
+
+  /**
+   * Expands a document with case-sensitive environment variables shared by all nested calls.
+   * The variables are snapshotted for this expansion and never stored on the source.
+   *
+   * @param id root source
+   * @param environment names bound to Integer, Float, Double, String or Boolean values for
+   *                    line directives, {@code @expr} and {@code @choice}
+   * @return the evaluated value
+   */
+  public NBT expand(Identifier id, Map<String, ?> environment) {
+    var snapshot = Map.copyOf(environment);
+    snapshot.forEach((name, value) -> {
+      if (!(value instanceof Integer || value instanceof Float || value instanceof Double
+          || value instanceof Boolean || value instanceof String)) {
+        throw new IllegalArgumentException("Unsupported JSONM environment value for " + name + ": " + value.getClass());
+      }
+    });
+    return new Scope(provider, id, id, new LinkedHashSet<>(), Map.of(), snapshot)
+        .invoke(id, List.of(), Map.of());
   }
 
   interface Expression {
@@ -151,9 +178,10 @@ public final class Jsonm {
    * @param current the source used for relative names
    * @param chain the active calls in this expansion
    * @param locals the values visible to expressions in this call
+   * @param environment immutable definitions shared within the expansion
    */
   record Scope(JsonmProvider provider, Identifier root, Identifier current, Set<Identifier> chain,
-               Map<String, NBT> locals) {
+               Map<String, NBT> locals, Map<String, ?> environment) {
     private static final Pattern VARIABLE = Pattern.compile("[$][{]([A-Za-z_]\\w*)[}]");
 
     NBT variable(String name) {
@@ -211,7 +239,7 @@ public final class Jsonm {
         bindings.put("self", new StringNBT(file));
         bindings.put("namespace", new StringNBT(root.namespace().name()));
         bindings.put("source", new StringNBT(id.toString()));
-        Scope scope = new Scope(provider, root, id, chain, bindings);
+        Scope scope = new Scope(provider, root, id, chain, bindings, environment);
         int index = 0;
         for (var param : source.parameters.entrySet()) {
           String key = param.getKey();
