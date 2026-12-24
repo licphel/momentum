@@ -59,37 +59,71 @@ final class Parser {
    * @throws IllegalArgumentException if declarations, the body, or trailing input are invalid
    */
   Jsonm.Source parse() {
-    var params = new LinkedHashMap<String, @Nullable Expression>();
-    int start = pos;
-    if (take("@params") && take("(")) {
-      boolean optional = false;
-      while (!take(")")) {
-        String name = token(NAME);
-        if (params.containsKey(name) || Set.of("source", "namespace", "self").contains(name)) {
-          throw error("Duplicate or reserved parameter " + name);
-        }
-        boolean hasDefault = take("=");
-        if (optional && !hasDefault) {
-          throw error("Required parameter after default");
-        }
-        optional = hasDefault;
-        params.put(name, hasDefault ? value() : null);
-        if (!take(",")) {
-          expect(")");
-          break;
-        }
+    var includes = new ArrayList<String>();
+    var definitions = new LinkedHashMap<String, Jsonm.Source>();
+    while (directive("@include")) {
+      if (!quoted()) throw error("Expected quoted resource identifier after @include");
+      includes.add(string());
+    }
+    while (directive("@define")) {
+      String name = token(NAME);
+      if (Builtins.NAMES.contains(name) || Set.of("choice", "expr", "filter", "mapi", "params", "include", "define").contains(name)) {
+        throw error("Reserved macro name @" + name);
       }
+      if (definitions.containsKey(name)) throw error("Duplicate macro @" + name);
+      definitions.put(name, new Jsonm.Source(parameters(), value()));
+    }
+    skip();
+    if (!definitions.isEmpty() && pos == text.length()) {
+      return new Jsonm.Source(Map.of(), scope -> {
+        throw new IllegalArgumentException("Macro library requires @include");
+      }, includes, definitions);
+    }
+    int start = pos;
+    Map<String, @Nullable Expression> params = Map.of();
+    if (take("@params") && take("(")) {
+      pos--;
+      params = parameters();
     } else {
       pos = start;
     }
     var lines = ConditionalLines.compile(text);
-    if (lines == null) return new Jsonm.Source(params, body());
+    if (lines == null) return new Jsonm.Source(params, body(), includes, definitions);
     int offset = pos;
     return new Jsonm.Source(params, scope -> {
       var selected = new Parser(lines.select(scope));
       selected.pos = offset;
       return selected.body().eval(scope);
-    });
+    }, includes, definitions);
+  }
+
+  private boolean directive(String keyword) {
+    skip();
+    int end = pos + keyword.length();
+    if (!text.startsWith(keyword, pos) || end >= text.length() || !Character.isWhitespace(text.charAt(end))) return false;
+    pos = end;
+    return true;
+  }
+
+  private Map<String, @Nullable Expression> parameters() {
+    expect("(");
+    var params = new LinkedHashMap<String, @Nullable Expression>();
+    boolean optional = false;
+    while (!take(")")) {
+      String name = token(NAME);
+      if (params.containsKey(name) || Set.of("source", "namespace", "self").contains(name)) {
+        throw error("Duplicate or reserved parameter " + name);
+      }
+      boolean hasDefault = take("=");
+      if (optional && !hasDefault) throw error("Required parameter after default");
+      optional = hasDefault;
+      params.put(name, hasDefault ? value() : null);
+      if (!take(",")) {
+        expect(")");
+        break;
+      }
+    }
+    return params;
   }
 
   private Expression body() {
@@ -118,6 +152,14 @@ final class Parser {
     }
     if (take("@")) {
       String name = token(PATH);
+      if (name.equals("mapi")) {
+        expect("(");
+        Expression source = value();
+        expect(",");
+        Expression body = value();
+        expect(")");
+        return scope -> scope.mapIndexed(source.eval(scope), body);
+      }
       if (name.equals("filter")) {
         expect("(");
         Expression source = value();
@@ -267,6 +309,10 @@ final class Parser {
   }
 
   private EnvExpression operand() {
+    if (take("$")) {
+      String name = token(NAME);
+      return env -> env.scope().variable(name).asObject();
+    }
     if (take("@contains")) {
       expect("(");
       Expression source = value();
