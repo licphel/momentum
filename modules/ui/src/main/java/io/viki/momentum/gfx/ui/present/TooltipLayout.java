@@ -9,6 +9,7 @@ import io.viki.momentum.math.util.Mutil;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Measures and positions rich-text tooltip contents for automatic and custom skins.
@@ -107,15 +108,71 @@ public record TooltipLayout(Rectangle bounds, List<Line> lines, float paddingX, 
   }
 
   /**
-   * Draws the wrapped lines inside the layout bounds, clipping content that exceeds the available
-   * area.
+   * Returns the total height of wrapped lines and the gaps between them.
    *
-   * <p>Any scissor state pushed for clipping is restored before this method returns or propagates
-   * a drawing failure.
+   * <p>The result excludes the layout's top and bottom padding.
+   *
+   * @return content height in logical canvas units
+   */
+  public float contentHeight() {
+    float height = lineGap * Math.max(0, lines.size() - 1);
+    for (Line line : lines) height += line.bounds().height();
+    return height;
+  }
+
+  /**
+   * Finds the inline tooltip link beneath a point using the current content scroll offset.
+   *
+   * <p>Hit testing uses the same wrapped glyph positions and content clipping as drawing. It ignores
+   * points outside the padded content area.
+   *
+   * @param x logical horizontal canvas coordinate
+   * @param y logical vertical canvas coordinate
+   * @param offset vertical content scroll offset, matching {@link #drawContents(Graphics, float)}
+   * @return the link under the point, or {@code null} when no linked glyph is hit
+   */
+  public @Nullable TooltipLink linkAt(float x, float y, float offset) {
+    if (x < bounds.minX() + paddingX || x >= bounds.maxX() - paddingX
+        || y < bounds.minY() + paddingY || y >= bounds.maxY() - paddingY) return null;
+    float top = bounds.minY() + paddingY - offset;
+    for (Line line : lines) {
+      float localY = y - top;
+      if (localY >= 0 && localY < line.bounds().height()) {
+        float localX = x - bounds.minX() - paddingX + line.bounds().minX();
+        for (var entry : line.text().raster().entries()) {
+          var r = entry.bounds();
+          if (entry.metaInfo() == null || localX < r.minX() || localX >= r.maxX()
+              || localY < r.minY() || localY >= r.maxY()) continue;
+          for (var meta : entry.metaInfo()) if (meta instanceof TooltipLink link) return link;
+        }
+      }
+      top += line.bounds().height() + lineGap;
+    }
+    return null;
+  }
+
+  /**
+   * Draws wrapped lines inside the layout bounds, clipping content that exceeds the available area.
+   *
+   * <p>Any scissor state pushed for clipping is restored before this method returns or propagates a
+   * drawing failure.
    *
    * @param graphics graphics context that receives the text
    */
   public void drawContents(Graphics graphics) {
+    drawContents(graphics, 0);
+  }
+
+  /**
+   * Draws wrapped lines with a vertical content offset and clips them to the padded layout area.
+   *
+   * <p>Positive offsets move text upward. Any scissor state pushed for clipping is restored before
+   * this method returns or propagates a drawing failure.
+   *
+   * @param graphics graphics context that receives the text
+   * @param offset vertical content scroll offset in logical canvas units
+   */
+  public void drawContents(Graphics graphics, float offset) {
     Rectangle content = Rectangle.of(bounds.minX() + paddingX, bounds.minY() + paddingY,
         Math.max(0, bounds.width() - paddingX * 2), Math.max(0, bounds.height() - paddingY * 2));
     if (content.width() <= 0 || content.height() <= 0) {
@@ -132,13 +189,13 @@ public record TooltipLayout(Rectangle bounds, List<Line> lines, float paddingX, 
       graphics.pushScissor(content);
     }
     try {
-      float y = content.minY();
+      float y = content.minY() - offset;
       for (Line line : lines) {
         if (y >= content.maxY()) {
           break;
         }
         // Graphics already aligns the vertical line box; only horizontal ink bearings need adjustment.
-        graphics.drawText(line.text(), content.minX() - line.bounds().minX(), y);
+        if (y + line.bounds().height() > content.minY()) graphics.drawText(line.text(), content.minX() - line.bounds().minX(), y);
         y += line.bounds().height() + lineGap;
       }
     } finally {

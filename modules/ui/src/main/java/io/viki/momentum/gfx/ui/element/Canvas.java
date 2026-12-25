@@ -234,6 +234,37 @@ public class Canvas extends Element implements AutoCloseable {
   }
 
   /**
+   * Captures the hovered control's nonempty tooltip and keeps it open until dismissed.
+   *
+   * <p>Linked child tooltips remain open for the requested delay after the pointer leaves their
+   * source link, allowing the pointer to move between panels.
+   *
+   * @param childExitDelayMillis delay before a linked child closes, in milliseconds
+   * @return {@code true} when the hovered control provides a nonempty tooltip that was pinned
+   * @throws IllegalArgumentException if the child exit delay is negative
+   */
+  public boolean pinTooltip(int childExitDelayMillis) {
+    if (childExitDelayMillis < 0) throw new IllegalArgumentException("Negative tooltip delay");
+    return inputRouter.pinTooltip(childExitDelayMillis);
+  }
+
+  /**
+   * Closes the pinned tooltip path, if one is active.
+   */
+  public void clearPinnedTooltip() {
+    inputRouter.clearPinnedTooltip();
+  }
+
+  /**
+   * Reports whether the pointer is inside any panel of the pinned tooltip path.
+   *
+   * @return {@code true} when an active pinned panel contains the pointer
+   */
+  public boolean overTooltip() {
+    return inputRouter.overTooltip();
+  }
+
+  /**
    * Routes physical pointer input and keyboard editing actions for focused text controls.
    *
    * @param inputs    logical actions used for keyboard and pointer routing
@@ -246,7 +277,8 @@ public class Canvas extends Element implements AutoCloseable {
                                TextInputService textInput) {
     updateLayout();
     inputRouter.beginFrame(input);
-    if (input.mouse().isReleased(MouseButton.LEFT) && pointerSelectingText != null) {
+    Input confirm = inputs.of(UIActions.CONFIRM);
+    if (confirm.released() && pointerSelectingText != null) {
       pointerSelectingText.endPointerSelection();
       pointerSelectingText = null;
     }
@@ -260,33 +292,36 @@ public class Canvas extends Element implements AutoCloseable {
     }
     // A layout change can move a control under a stationary pointer.
     var mouse = input.mouse();
-    if (mouse.isPressed(MouseButton.LEFT) || mouse.isPressed(MouseButton.RIGHT)
-        || mouse.isPressed(MouseButton.MIDDLE)) {
+    if (confirm.pressed() || inputs.of(UIActions.SECONDARY).pressed() || inputs.of(UIActions.MIDDLE).pressed()) {
       inputRouter.dispatchMouseMove(mouse.x(), mouse.y());
     }
-    inputRouter.updatePointerButtons(input);
-    routeMouseButton(input, inputs, textInput, MouseButton.LEFT, UIActions.CONFIRM);
-    routeMouseButton(input, inputs, textInput, MouseButton.RIGHT, UIActions.SECONDARY);
-    routeMouseButton(input, inputs, textInput, MouseButton.MIDDLE, UIActions.MIDDLE);
+    if (inputRouter.overTooltip()) {
+      applyScrollAction(inputs);
+      return false;
+    }
+    inputRouter.updatePointerButtons(confirm);
+    routePointerAction(inputs, textInput, MouseButton.LEFT, UIActions.CONFIRM);
+    routePointerAction(inputs, textInput, MouseButton.RIGHT, UIActions.SECONDARY);
+    routePointerAction(inputs, textInput, MouseButton.MIDDLE, UIActions.MIDDLE);
     boolean cancelled = routeTextControlActions(inputs);
     applyScrollAction(inputs);
-    inputRouter.updateDrag();
+    inputRouter.updateDrag(confirm);
     return cancelled;
   }
 
   /**
-   * Routes one physical mouse-button transition to text editing or the element tree.
+   * Routes a logical pointer action to text editing or the element tree.
    *
-   * @param input     current physical input snapshot
    * @param inputs    logical action mapping
    * @param textInput platform text input service
    * @param button    physical button being routed
    * @param action    logical action associated with the button
    */
-  private void routeMouseButton(InputSnapshot input, InputMapping inputs,
+  private void routePointerAction(InputMapping inputs,
                                 TextInputService textInput, MouseButton button, Action action) {
     // A quick click may already have been released in the same frame.
-    if (!input.mouse().isPressed(button)) {
+    Input pointerAction = inputs.of(action);
+    if (!pointerAction.pressed()) {
       return;
     }
     if (button == MouseButton.LEFT && inputRouter.hoveredElement() instanceof TextBox text
@@ -294,7 +329,7 @@ public class Canvas extends Element implements AutoCloseable {
       Rectangle area = text.absoluteBounds();
       Vector2 pointer = inputRouter.pointerPosition();
       text.placeCaretAtPointer(pointer.x() - area.minX(), pointer.y() - area.minY());
-      if (input.mouse().isDown(button)) {
+      if (pointerAction.isDown()) {
         text.beginPointerSelection();
         pointerSelectingText = text;
       }

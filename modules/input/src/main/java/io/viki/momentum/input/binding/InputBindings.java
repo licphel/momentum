@@ -54,6 +54,17 @@ public final class InputBindings implements InputMapping {
   private final Map<Action, Bound> bindings = new LinkedHashMap<>();
 
   /**
+   * Returns an ordered immutable snapshot of the alternatives on the input owner thread.
+   *
+   * @return an immutable snapshot of definitions
+   */
+  public Map<Action, List<BindingDefinition>> definitions() {
+    Map<Action, List<BindingDefinition>> result = new LinkedHashMap<>();
+    bindings.forEach((action, bound) -> result.put(action, bound.definitions));
+    return java.util.Collections.unmodifiableMap(result);
+  }
+
+  /**
    * Creates the live state representation for a set of definitions.
    *
    * @param definitions binding alternatives
@@ -239,6 +250,8 @@ public final class InputBindings implements InputMapping {
 
     void update(InputSnapshot snapshot, double delta) {
       boolean nextDown = false;
+      boolean tapped = false;
+      boolean tapReleased = false;
       value = 0;
       for (Source source : sources) {
         source.update(snapshot);
@@ -249,11 +262,12 @@ public final class InputBindings implements InputMapping {
         if (Math.abs(source.value) > Math.abs(value)) {
           value = source.value;
         }
-        pressed |= source.control.pressed(snapshot);
-        released |= source.control.released(snapshot) && (down || pressed);
+        tapped |= source.control.pressed(snapshot);
+        tapReleased |= source.control.released(snapshot);
       }
-      pressed |= nextDown && !down;
-      released |= !nextDown && down;
+      // A complete tap can occur between samples. Overlapping alternatives share one held state.
+      pressed |= !down && (nextDown || tapped);
+      released |= !nextDown && (down || (tapped && tapReleased));
       if (nextDown && !down) {
         heldTime = 0;
         nextRepeat = REPEAT_DELAY;

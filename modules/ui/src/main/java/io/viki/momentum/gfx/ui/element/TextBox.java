@@ -26,7 +26,7 @@ package io.viki.momentum.gfx.ui.element;
 
 import io.viki.momentum.gfx.text.Literal;
 import io.viki.momentum.gfx.text.Text;
-import io.viki.momentum.gfx.text.TextBuilder;
+import io.viki.momentum.gfx.text.raster.Rasterizer;
 import io.viki.momentum.gfx.text.TextFormat;
 import io.viki.momentum.gfx.text.raster.Raster;
 import io.viki.momentum.gfx.ui.HeadlessTextEditor;
@@ -145,21 +145,21 @@ public class TextBox extends Element {
         && Float.compare(cachedWidth, layoutWidth) == 0) {
       return cached;
     }
-    Text component = new TextBuilder().append(actual ? textFormatter.apply(value, format) :
-            Literal.of(value)
-                .with(format))
-        .maxWidth(layoutWidth)
-        .justify(editor.wrapText())
-        .flipY(true).build();
+    Text component = actual ? textFormatter.apply(value, format) : Literal.of(value).with(format);
+    Rasterizer rasterizer = new Rasterizer();
+    rasterizer.maxWidth = layoutWidth;
+    rasterizer.justify = editor.wrapText();
+    rasterizer.lineFont = format.font();
+    Raster result = rasterizer.render(component.spans());
     cachedContent = value;
     cachedWidth = layoutWidth;
     cachedFormat = format;
     if (actual) {
-      actualLayout = component.raster();
+      actualLayout = result;
     } else {
-      displayLayout = component.raster();
+      displayLayout = result;
     }
-    return component.raster();
+    return result;
   }
 
   private void invalidateLayout() {

@@ -426,7 +426,8 @@ public final class Slider extends Element {
 
   @Override
   public boolean handleScroll(double deltaX, double deltaY) {
-    if (!enabled) {
+    // Let the enclosing scroll pane handle the wheel until this slider has focus.
+    if (!enabled || !focused) {
       return false;
     }
     double delta = deltaY != 0.0 ? deltaY : deltaX;

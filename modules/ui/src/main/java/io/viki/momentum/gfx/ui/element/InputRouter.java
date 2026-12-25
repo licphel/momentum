@@ -25,6 +25,7 @@
 package io.viki.momentum.gfx.ui.element;
 
 import io.viki.momentum.gfx.text.Text;
+import io.viki.momentum.gfx.ui.look.custom.CustomTooltipRenderer;
 import io.viki.momentum.gfx.ui.UIActions;
 import io.viki.momentum.gfx.util.impl.Graphics;
 import io.viki.momentum.gfx.view.DesktopView;
@@ -33,7 +34,6 @@ import io.viki.momentum.input.Action;
 import io.viki.momentum.input.Input;
 import io.viki.momentum.input.InputMapping;
 import io.viki.momentum.input.binding.InputSnapshot;
-import io.viki.momentum.input.binding.MouseButton;
 import io.viki.momentum.input.event.*;
 import io.viki.momentum.math.Vector2;
 import io.viki.momentum.math.shape.Rectangle;
@@ -43,10 +43,51 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Routes view input to one canvas; not thread-safe. */
+/**
+ * Routes view input to one canvas and manages its pinned tooltip path.
+ *
+ * <p>The router owns mutable pointer, focus, and tooltip state. It is confined to the view thread
+ * and is not thread-safe.
+ */
 @InternalApi
 final class InputRouter implements AutoCloseable {
   private final Canvas canvas;
+  private final TooltipStack stack = new TooltipStack();
+  private @Nullable CustomTooltipRenderer pinnedSkin;
+
+  /** Clears all pinned tooltip panels and their renderer reference. */
+  void clearPinnedTooltip() {
+    stack.clear();
+    pinnedSkin = null;
+  }
+
+  /**
+   * Captures the current hovered tooltip when it has content.
+   *
+   * @param delayMillis delay before a linked child closes after the pointer leaves its source, in milliseconds
+   * @return {@code true} when a nonempty tooltip was pinned
+   */
+  boolean pinTooltip(int delayMillis) {
+    if (hoveredElement == null || !(hoveredElement.look().tooltipRenderer() instanceof CustomTooltipRenderer skin)) {
+      return false;
+    }
+    List<Text> tooltip = new ArrayList<>();
+    hoveredElement.appendTooltips(tooltip);
+    if (tooltip.isEmpty()) return false;
+    var area = Rectangle.of(Vector2.ZERO, context.getLogicalSize());
+    stack.pin(skin.layout(tooltip, new Vector2(pointerX + 4, pointerY + 4), area), delayMillis);
+    pinnedSkin = skin;
+    return true;
+  }
+
+  /**
+   * Tests whether the pointer is inside any active pinned tooltip panel.
+   *
+   * @return {@code true} when a pinned panel contains the current pointer position
+   */
+  boolean overTooltip() {
+    return stack.hit(pointerX, pointerY) >= 0;
+  }
   private final DpiContext context;
   private final @Nullable View view;
   private final InputSnapshot rootSnapshot;
@@ -129,10 +170,9 @@ final class InputRouter implements AutoCloseable {
     return new Vector2(pointerX, pointerY);
   }
 
-  void updatePointerButtons(InputSnapshot input) {
+  void updatePointerButtons(Input confirm) {
     purgeDetachedReferences();
-    var mouse = input.mouse();
-    if (mouse.isPressed(MouseButton.LEFT) && mouse.isDown(MouseButton.LEFT)) {
+    if (confirm.pressed() && confirm.isDown()) {
       endDrag();
       dragTarget = hoveredElement;
       for (Element current = hoveredElement; current != null && current != canvas; current = current.parent()) {
@@ -143,13 +183,13 @@ final class InputRouter implements AutoCloseable {
         }
       }
     }
-    if (mouse.isReleased(MouseButton.LEFT) || !mouse.isDown(MouseButton.LEFT)) {
+    if (confirm.released() || !confirm.isDown()) {
       endDrag();
     }
   }
 
-  void updateDrag() {
-    if (!snapshot.mouse().isDown(MouseButton.LEFT)) {
+  void updateDrag(Input confirm) {
+    if (!confirm.isDown()) {
       endDrag();
       return;
     }
@@ -200,11 +240,25 @@ final class InputRouter implements AutoCloseable {
     return false;
   }
 
+  /**
+   * Routes scrolling to the pinned tooltip path or to the hovered or focused element.
+   *
+   * <p>An active pinned path reserves scroll input so the element tree behind it does not also
+   * react to the same wheel movement.
+   *
+   * @param deltaX horizontal scroll amount
+   * @param deltaY vertical scroll amount
+   * @return {@code true} when the scroll event is consumed by the tooltip path or an element
+   */
   boolean dispatchScroll(double deltaX, double deltaY) {
     ensureOpen();
     purgeDetachedReferences();
     if (deltaX == 0.0 && deltaY == 0.0) {
       return false;
+    }
+    if (stack.active()) {
+      stack.scroll(pointerX, pointerY, deltaY);
+      return true;
     }
     Element target = hoveredElement != null ? hoveredElement : canvas.focusedElement();
     // Canvas.handleScroll is the public routing entry point; do not bubble into it again.
@@ -248,7 +302,9 @@ final class InputRouter implements AutoCloseable {
     setHovered(null);
   }
 
+  /** Clears pointer, drag, tooltip, and accepted-input state after focus or view loss. */
   void clearAllInputState() {
+    clearPinnedTooltip();
     endDrag();
     setHovered(null);
     rootSnapshot.clearInputState();
@@ -268,7 +324,16 @@ final class InputRouter implements AutoCloseable {
     }
   }
 
+  /**
+   * Draws the pinned tooltip path or the delayed tooltip for the currently hovered element.
+   *
+   * @param graphics graphics context that receives tooltip surfaces and text
+   */
   void drawTooltip(Graphics graphics) {
+    if (stack.active() && pinnedSkin != null) {
+      stack.draw(graphics, pinnedSkin, Rectangle.of(Vector2.ZERO, context.getLogicalSize()), pointerX, pointerY);
+      return;
+    }
     if (hoveredElement == null) {
       return;
     }
@@ -281,8 +346,9 @@ final class InputRouter implements AutoCloseable {
     if (System.nanoTime() - hoveredSinceNanos < delayNanos) {
       return;
     }
-    hoveredElement.look().tooltipRenderer().render(graphics, tooltip, pointerX + 4.0F, pointerY + 4.0F,
-        Rectangle.of(Vector2.ZERO, context.getLogicalSize()));
+    var renderer = hoveredElement.look().tooltipRenderer();
+    var area = Rectangle.of(Vector2.ZERO, context.getLogicalSize());
+    renderer.render(graphics, tooltip, pointerX + 4, pointerY + 4, area);
   }
 
   @Override

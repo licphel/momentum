@@ -40,6 +40,8 @@ import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 import static org.lwjgl.glfw.Callbacks.glfwFreeCallbacks;
@@ -77,6 +79,78 @@ public final class GlfwDesktopView extends DesktopView {
   private long cursorHandle;
   private boolean closeRequested;
   private final GlfwJoystickInput joystickInput = new GlfwJoystickInput();
+
+  public enum WindowMode { WINDOWED, BORDERLESS, FULLSCREEN }
+
+  public record VideoSize(int width, int height) {
+    public VideoSize {
+      if (width <= 0 || height <= 0) throw new IllegalArgumentException("Invalid video size");
+    }
+  }
+
+  /** Snapshot only. A monitor's index is valid until the monitor topology changes. */
+  public record Monitor(String name, VideoSize desktop, List<VideoSize> sizes) {
+    public Monitor {
+      sizes = List.copyOf(sizes);
+    }
+  }
+
+  /** Enumerate available modes on the window thread without exposing native handles. */
+  public List<Monitor> monitors() {
+    var handles = glfwGetMonitors();
+    if (handles == null) return List.of();
+    var result = new ArrayList<Monitor>();
+    for (int i = 0; i < handles.limit(); i++) {
+      long monitor = handles.get(i);
+      var current = glfwGetVideoMode(monitor);
+      if (current == null) return List.of();
+      var desktop = new VideoSize(current.width(), current.height());
+      var modes = glfwGetVideoModes(monitor);
+      var sizes = new ArrayList<VideoSize>();
+      if (modes != null) {
+        for (int n = 0; n < modes.limit(); n++) {
+          var mode = modes.get(n);
+          var size = new VideoSize(mode.width(), mode.height());
+          if (!sizes.contains(size)) sizes.add(size);
+        }
+      }
+      if (!sizes.contains(desktop)) sizes.add(desktop);
+      String name = glfwGetMonitorName(monitor);
+      result.add(new Monitor(name == null ? Integer.toString(i + 1) : name, desktop, sizes));
+    }
+    return List.copyOf(result);
+  }
+
+  /** Reuse the current window and graphics context. Call only on the window thread. */
+  public boolean setWindowMode(WindowMode mode, int index, VideoSize size) {
+    var handles = glfwGetMonitors();
+    if (handle == NULL || handles == null || index < 0 || index >= handles.limit()) return false;
+    long monitor = handles.get(index);
+    if (isMaximized()) setMaximized(false);
+    if (mode == WindowMode.FULLSCREEN) {
+      glfwSetWindowMonitor(handle, monitor, 0, 0, size.width(), size.height(), GLFW_DONT_CARE);
+      return glfwGetWindowMonitor(handle) == monitor;
+    }
+    // Exit exclusive mode first so the desktop mode is restored before measuring it.
+    if (glfwGetWindowMonitor(handle) != NULL) {
+      glfwSetWindowMonitor(handle, NULL, 0, 0, size.width(), size.height(), GLFW_DONT_CARE);
+    }
+    var desktop = glfwGetVideoMode(monitor);
+    if (desktop == null) return false;
+    boolean windowed = mode == WindowMode.WINDOWED;
+    setDecorated(windowed);
+    setResizable(windowed);
+    int w = windowed ? size.width() : desktop.width();
+    int h = windowed ? size.height() : desktop.height();
+    try (var stack = MemoryStack.stackPush()) {
+      var x = stack.mallocInt(1);
+      var y = stack.mallocInt(1);
+      glfwGetMonitorPos(monitor, x, y);
+      glfwSetWindowMonitor(handle, NULL, x.get(0) + (desktop.width() - w) / 2,
+          y.get(0) + (desktop.height() - h) / 2, w, h, GLFW_DONT_CARE);
+    }
+    return true;
+  }
 
   /** Creates an uninitialized GLFW display. */
   public GlfwDesktopView() {

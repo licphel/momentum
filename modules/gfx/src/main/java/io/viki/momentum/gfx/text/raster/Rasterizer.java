@@ -53,6 +53,8 @@ public final class Rasterizer {
   public boolean flipY = true;
   /** Whether text is justified to fill the full line width. */
   public boolean justify = false;
+  /** Optional line metric floor for editors, independent of the glyphs present on each line. */
+  public @Nullable FontInsta lineFont;
   /** Line spacing multiplier; {@code 1.0} uses the font's default line height. */
   public float lineSpacing = 1.0F;
   /** Maximum number of visible lines; text beyond this is clipped. */
@@ -477,8 +479,8 @@ public final class Rasterizer {
       int lineGlyphEnd = glyphCursor;
 
       float lineHeight = 0;
-      float maxAscender = 0;
-      float maxDescender = 0;
+      float maxAscender = lineFont == null ? 0 : lineFont.ascender();
+      float maxDescender = lineFont == null ? 0 : -lineFont.descender();
       for (int g = lineGlyphStart; g < lineGlyphEnd; g++) {
         Literal lit = literals.get(glyphs[g].ownerIndex());
         Icon drawable = glyphs[g].glyphId() < 0 ? Icon.find(lit.meta()) : null;
