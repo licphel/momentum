@@ -33,6 +33,7 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
  * Formats brace-delimited text with reusable compiled templates.
@@ -40,12 +41,15 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>Indexed placeholders such as {@code {1}} or {@code {1: fixed(v, 2)}} select an argument
  * explicitly, allowing translations to reorder/reuse it. Unindexed placeholders consume arguments
  * in order independently of explicit indices. Expressions expose their selected argument as {@code v}.
+ * Host references such as ${name} and ${kb:jump} resolve through the supplied environment
+ * on each formatting call. They consume no positional arguments and insert literal values.
  * Compiled templates are cached and can be reused concurrently. Formatting with no arguments
  * preserves placeholders as literal text while unescaping escaped braces.
  *
  * <p>This class is thread-safe.
  */
 public final class QuickFmt {
+  private static final Pattern HOST_KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_.:-]*");
   /** Reuses compiled templates keyed by their source text. */
   private static final ConcurrentHashMap<String, Template> CACHE = new ConcurrentHashMap<>();
 
@@ -72,6 +76,23 @@ public final class QuickFmt {
   }
 
   /**
+   * Formats source text using the supplied arguments and environment.
+   *
+   * <p>Arguments are selected by zero-based index, or sequentially for unindexed placeholders.
+   * Placeholders without a corresponding
+   * argument remain unchanged; additional arguments are ignored.
+   *
+   * @param environment the env vars
+   * @param source text containing literal text and optional placeholders
+   * @param args   values assigned to placeholders
+   * @return formatted text, with expression evaluation failures rendered as {@code [Bad Expr]}
+   * @throws IllegalArgumentException if a placeholder expression is invalid and arguments are supplied
+   */
+  public static String format(FmtEnv environment, String source, Object... args) {
+    return compile(source).format(environment, args);
+  }
+
+  /**
    * Compiles source text into a reusable formatting template.
    *
    * @param source text containing literal text and optional placeholders
@@ -90,7 +111,7 @@ public final class QuickFmt {
    * @throws IllegalArgumentException if a delimited placeholder contains an invalid expression
    */
   private static Template parse(String source) {
-    ArrayList<Part> parts = new ArrayList<Part>();
+    ArrayList<Part> parts = new ArrayList<>();
     StringBuilder literal = new StringBuilder();
     int argument = 0;
     for (int i = 0; i < source.length(); i++) {
@@ -100,7 +121,11 @@ public final class QuickFmt {
         literal.append(source.charAt(++i));
         continue;
       }
-      int end = ch == '{' ? expressionEnd(source, i + 1) : -1;
+      boolean host = ch == '$' && source.startsWith("${", i);
+      int end = host ? source.indexOf('}', i + 2) : ch == '{' ? expressionEnd(source, i + 1) : -1;
+      if (host && (end < 0 || !HOST_KEY.matcher(source).region(i + 2, end).matches())) {
+        throw new IllegalArgumentException("Invalid host parameter in: " + source);
+      }
       if (end < 0) {
         literal.append(ch);
         continue;
@@ -108,6 +133,11 @@ public final class QuickFmt {
       if (!literal.isEmpty()) {
         parts.add(new Part(literal.toString(), -1, null));
         literal.setLength(0);
+      }
+      if (host) {
+        parts.add(new Part(source.substring(i, end + 1), -1, null, source.substring(i + 2, end)));
+        i = end;
+        continue;
       }
       String expression = source.substring(i + 1, end).trim();
       int selected = argument;
@@ -198,10 +228,29 @@ public final class QuickFmt {
      * @return formatted text
      */
     public String format(Object... args) {
+      return format(FmtEnv.EMPTY, args);
+    }
+
+    /**
+     * Formats this template with the supplied arguments and env vars.
+     *
+     * <p>Indexed placeholders select an argument without advancing the sequential argument cursor.
+     * Unindexed placeholders consume one argument in order. Missing arguments leave their
+     * placeholders unchanged, extra arguments are ignored, and expression evaluation failures
+     * are rendered as {@code [Bad Expr]}.
+     *
+     * @param environment the env vars
+     * @param args values assigned to placeholders
+     * @return formatted text
+     */
+    public String format(FmtEnv environment, Object... args) {
       StringBuilder result = new StringBuilder();
       ArgumentContext context = null;
       for (Part part : parts) {
-        if (part.argument < 0 || part.argument >= args.length) {
+        if (part.hostKey != null) {
+          Object value = environment.resolve(part.hostKey);
+          result.append(value == null ? part.text : value);
+        } else if (part.argument < 0 || part.argument >= args.length) {
           result.append(part.text);
         } else if (part.expression == null) {
           result.append(args[part.argument]);
@@ -221,7 +270,10 @@ public final class QuickFmt {
     }
   }
 
-  private record Part(String text, int argument, @Nullable JexlExpression expression) {
+  private record Part(String text, int argument, @Nullable JexlExpression expression, @Nullable String hostKey) {
+    private Part(String text, int argument, @Nullable JexlExpression expression) {
+      this(text, argument, expression, null);
+    }
   }
 
   /** Exposes the current placeholder argument as a read-only {@code v} binding. */

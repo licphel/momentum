@@ -29,6 +29,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.viki.momentum.util.Identifier;
 import io.viki.momentum.util.Namespace;
+import io.viki.momentum.util.FmtEnv;
 import io.viki.momentum.util.QuickFmt;
 import io.viki.momentum.util.multithread.Parallel;
 import org.jspecify.annotations.Nullable;
@@ -40,9 +41,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
-import java.util.function.UnaryOperator;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Global localization registry. Tables are immutable snapshots, safely published to readers.
@@ -53,8 +51,7 @@ public final class Language {
   private static final Map<String, Language> LANGUAGES = new ConcurrentHashMap<>();
   private static final List<Consumer<Language>> CURRENT_LISTENERS = new CopyOnWriteArrayList<>();
   private static volatile Language currentLanguage;
-  private static final Pattern REFERENCE = Pattern.compile("\\$([a-zA-Z][a-zA-Z0-9]*)\\{([\\w.:-]+)\\}");
-  private static final Map<String, UnaryOperator<String>> REFERENCES = new ConcurrentHashMap<>();
+  private static volatile FmtEnv formatEnv = FmtEnv.EMPTY;
 
   public static final Language EN = register("en", "English");
 
@@ -223,32 +220,12 @@ public final class Language {
     Language language = currentLanguage;
     String value = language.find(key);
     if (value == null) return key.toString();
-    if (value.indexOf('$') < 0) return QuickFmt.format(value, args);
-    Matcher matcher = REFERENCE.matcher(value);
-    if (!matcher.find()) return QuickFmt.format(value, args);
-    String formatted = QuickFmt.format(escapeReferences(value), args);
-    return REFERENCE.matcher(formatted).replaceAll(match -> {
-      var resolver = REFERENCES.get(match.group(1));
-      return Matcher.quoteReplacement(resolver == null ? match.group() : resolver.apply(match.group(2)));
-    });
+    return QuickFmt.format(formatEnv, value, args);
   }
 
-  private static String escapeReferences(String value) {
-    return REFERENCE.matcher(value).replaceAll(match ->
-        Matcher.quoteReplacement(match.group().replace("{", "\\{").replace("}", "\\}")));
-  }
-
-  /**
-   * Registers or replaces a text reference resolver. Resolvers run on the translating thread
-   * and must be thread-safe. Their output is literal text, never a format expression.
-   */
-  public static void registerReference(String name, UnaryOperator<String> resolver) {
-    REFERENCES.put(name, resolver);
-  }
-
-  /** Removes a resolver when its owning service closes. */
-  public static void removeReference(String name) {
-    REFERENCES.remove(name);
+  /** Publishes the host environment for translations. Use FmtEnv.EMPTY when the host closes. */
+  public static void setFormatEnv(FmtEnv environment) {
+    formatEnv = Objects.requireNonNull(environment);
   }
 
   /**
@@ -367,7 +344,7 @@ public final class Language {
    * @param entries translations to add or replace
    */
   private void putAll(Map<Identifier, String> entries) {
-    entries.values().forEach(value -> QuickFmt.compile(escapeReferences(value)));
+    entries.values().forEach(value -> QuickFmt.compile(value));
     synchronized (this) {
       Map<Identifier, String> updated = new HashMap<>(translations);
       updated.putAll(entries);

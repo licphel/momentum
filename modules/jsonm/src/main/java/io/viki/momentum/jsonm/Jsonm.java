@@ -21,7 +21,11 @@ import java.util.regex.Pattern;
  * These rules apply only to document calls. Ordinary strings retain their text.
  *
  * <p>Use {@code @include "namespace:macros/file"} to import that document's explicit
- * {@code @define name(parameters) value} declarations. Imports are lexical and private.
+ * {@code @define name(parameters) value} declarations. For a macro without parameters,
+ * {@code @define name value} is equivalent to {@code @define name() value}.
+ * A declaration using {@code @definelocal} has the same syntax and is visible only
+ * inside its defining document, including the bodies of its exported macros.
+ * Imports are lexical and private.
  * Duplicate names are errors. A macro resolves helpers relative to its defining document.
  *
  * <p>Every call receives three reserved string parameters. A document cannot redeclare
@@ -165,13 +169,15 @@ public final class Jsonm {
     private final Expression body;
     private final List<String> includes;
     private final Map<String, Source> definitions;
+    private final Set<String> exports;
 
     Source(Map<String, @Nullable Expression> parameters, Expression body) {
-      this(parameters, body, List.of(), Map.of());
+      this(parameters, body, List.of(), Map.of(), Set.of());
     }
 
     Source(Map<String, @Nullable Expression> parameters, Expression body, List<String> includes,
-           Map<String, Source> definitions) {
+           Map<String, Source> definitions, Set<String> exports) {
+      this.exports = Set.copyOf(exports);
       this.includes = List.copyOf(includes);
       this.definitions = Map.copyOf(definitions);
       this.parameters = parameters;
@@ -215,8 +221,8 @@ public final class Jsonm {
       for (String path : source.includes) {
         Identifier other = path.contains(":") ? Identifier.of(path) : id.namespace().resolve(path);
         var library = link(other);
-        if (library.definitions.isEmpty()) throw new IllegalArgumentException("No @define in " + other);
-        for (String name : library.definitions.keySet()) {
+        if (library.exports.isEmpty()) throw new IllegalArgumentException("No @define in " + other);
+        for (String name : library.exports) {
           var previous = names.putIfAbsent(name, new Target(other, name));
           if (previous != null) {
             throw new IllegalArgumentException("Conflicting @" + name + " in " + previous.id + " and " + other);

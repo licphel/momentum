@@ -61,23 +61,29 @@ final class Parser {
   Jsonm.Source parse() {
     var includes = new ArrayList<String>();
     var definitions = new LinkedHashMap<String, Jsonm.Source>();
+    var exports = new HashSet<String>();
     while (directive("@include")) {
       if (!quoted()) throw error("Expected quoted resource identifier after @include");
       includes.add(string());
     }
-    while (directive("@define")) {
+    while (true) {
+      boolean local = directive("@definelocal");
+      if (!local && !directive("@define")) break;
       String name = token(NAME);
-      if (Builtins.NAMES.contains(name) || Set.of("choice", "expr", "filter", "mapi", "params", "include", "define").contains(name)) {
+      if (Builtins.NAMES.contains(name) || Set.of("choice", "expr", "filter", "mapi", "params", "include", "define", "definelocal").contains(name)) {
         throw error("Reserved macro name @" + name);
       }
       if (definitions.containsKey(name)) throw error("Duplicate macro @" + name);
-      definitions.put(name, new Jsonm.Source(parameters(), value()));
+      skip();
+      var parameters = text.startsWith("(", pos) ? parameters() : Map.<String, Expression>of();
+      definitions.put(name, new Jsonm.Source(parameters, value()));
+      if (!local) exports.add(name);
     }
     skip();
     if (!definitions.isEmpty() && pos == text.length()) {
       return new Jsonm.Source(Map.of(), scope -> {
         throw new IllegalArgumentException("Macro library requires @include");
-      }, includes, definitions);
+      }, includes, definitions, exports);
     }
     int start = pos;
     Map<String, @Nullable Expression> params = Map.of();
@@ -88,13 +94,13 @@ final class Parser {
       pos = start;
     }
     var lines = ConditionalLines.compile(text);
-    if (lines == null) return new Jsonm.Source(params, body(), includes, definitions);
+    if (lines == null) return new Jsonm.Source(params, body(), includes, definitions, exports);
     int offset = pos;
     return new Jsonm.Source(params, scope -> {
       var selected = new Parser(lines.select(scope));
       selected.pos = offset;
       return selected.body().eval(scope);
-    }, includes, definitions);
+    }, includes, definitions, exports);
   }
 
   private boolean directive(String keyword) {

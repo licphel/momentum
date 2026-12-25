@@ -82,7 +82,9 @@ public final class Namespace {
    */
   public static void setFallback(Namespace namespace) {
     fallback = namespace;
-    LOGGER.warn("Fallback namespace causes ambiguous semantic. Consider move to explicit declarations.");
+    if (!useStrictMode) {
+      LOGGER.warn("Fallback namespace causes ambiguous semantic. Consider move to explicit declarations.");
+    }
   }
 
   /**
